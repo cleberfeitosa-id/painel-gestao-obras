@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Document, Page, pdfjs } from "react-pdf";
-import { Eye, EyeOff, ZoomIn, ZoomOut, AlertTriangle, Trash2, FileDown, Contrast } from "lucide-react";
+import { Eye, EyeOff, ZoomIn, ZoomOut, AlertTriangle, Trash2, FileDown, Contrast, Crosshair, Crop } from "lucide-react";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 import dynamic from "next/dynamic";
@@ -22,7 +22,8 @@ const ModalExportarCompatibilizacao = dynamic(
   () => import("./modal-exportar-compatibilizacao").then((m) => m.ModalExportarCompatibilizacao),
   { ssr: false }
 );
-import { calcularMatrizTransformacao } from "./math";
+import { calcularMatrizTransformacao, normalizarRetanguloPdf, pontoMaisProximo, referenciasCompatibilizacaoValidas, type PontoCompatibilizacao, type RetanguloPdf } from "./math";
+import { extrairVerticesVetoriaisPdf } from "./vetores-pdf";
 import {
   adicionarPlantaCompatibilizacao,
   atualizarPlantaCompatibilizacao,
@@ -106,8 +107,16 @@ interface Props {
   choques: ChoqueItem[];
 }
 
+interface ResultadoSnap {
+  ponto: PontoCompatibilizacao;
+  fonte: "esta planta" | "outra planta";
+  distancia: number;
+  valido: boolean;
+}
+
 export default function VisualizadorCompatibilizacao({ obraNome, compatibilizacao, plantasPreCarregadas, plantasDisponiveis, tarefas, choques: choquesIniciais }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const composicaoRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   
   const [plantasComp, setPlantasComp] = useState<PlantaItem[]>(
@@ -115,6 +124,11 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
   );
   const [choques, setChoques] = useState<ChoqueItem[]>(choquesIniciais);
   const [marcandoRef, setMarcandoRef] = useState<{plantaId: string, refIndex: 1 | 2} | null>(null);
+  const [referenciasPendentes, setReferenciasPendentes] = useState<{
+    plantaId: string;
+    ref1: PontoCompatibilizacao | null;
+    ref2: PontoCompatibilizacao | null;
+  } | null>(null);
   
   const [escala, setEscala] = useState(1);
   const [renderEscala, setRenderEscala] = useState(1);
@@ -130,6 +144,14 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
   const [modalExportar, setModalExportar] = useState(false);
   const [plantaDestaque, setPlantaDestaque] = useState<string | null>(null);
   const [alterandoPlanta, setAlterandoPlanta] = useState(false);
+  const [modoSelecaoViewport, setModoSelecaoViewport] = useState(false);
+  const [viewportInicio, setViewportInicio] = useState<PontoCompatibilizacao | null>(null);
+  const [viewportAtual, setViewportAtual] = useState<PontoCompatibilizacao | null>(null);
+  const [viewportExportacao, setViewportExportacao] = useState<RetanguloPdf | null>(null);
+  const [snapPreview, setSnapPreview] = useState<ResultadoSnap | null>(null);
+  const [verticesVetoriais, setVerticesVetoriais] = useState<Record<string, PontoCompatibilizacao[]>>({});
+  const [estadoVerticesVetoriais, setEstadoVerticesVetoriais] = useState<Record<string, "carregando" | "concluido" | "erro">>({});
+  const extracoesVetoriaisEmAndamento = useRef(new Set<string>());
 
   const gruposTarefas = Array.from(new Set(tarefas.map(t => t.titulo))).sort();
   const [gruposVisiveis, setGruposVisiveis] = useState<Set<string>>(new Set(gruposTarefas));
@@ -164,12 +186,9 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
 
   const telaParaBasePdf = (clientX: number, clientY: number) => {
     if (!plantaBase?.dimensoes || !containerRef.current) return null;
-    const rect = containerRef.current.getBoundingClientRect();
-    const xContainer = clientX - rect.left + containerRef.current.scrollLeft;
-    const yContainer = clientY - rect.top + containerRef.current.scrollTop;
-    
-    const cssX = xContainer / escala;
-    const cssY = yContainer / escala;
+    const rect = composicaoRef.current?.getBoundingClientRect() ?? containerRef.current.getBoundingClientRect();
+    const cssX = (clientX - rect.left) / escala;
+    const cssY = (clientY - rect.top) / escala;
     
     const pdfX = cssX;
     const pdfY = plantaBase.dimensoes.altura - cssY;
@@ -177,7 +196,246 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
     return { x: pdfX, y: pdfY };
   };
 
+  const matrizDaPlanta = useCallback((planta: PlantaItem) => {
+    if (planta.e_base || !plantaBase?.dimensoes || !planta.dimensoes) {
+      return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+    }
+        if (!referenciasCompatibilizacaoValidas(planta) || !referenciasCompatibilizacaoValidas(plantaBase)) {
+      return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+    }
+    return calcularMatrizTransformacao(
+      { x: plantaBase.ref1_x, y: plantaBase.dimensoes.altura - plantaBase.ref1_y },
+      { x: plantaBase.ref2_x, y: plantaBase.dimensoes.altura - plantaBase.ref2_y },
+      { x: planta.ref1_x, y: planta.dimensoes.altura - planta.ref1_y },
+      { x: planta.ref2_x, y: planta.dimensoes.altura - planta.ref2_y },
+    );
+  }, [plantaBase]);
+
+  const aplicarMatriz = useCallback((matriz: ReturnType<typeof matrizDaPlanta>, ponto: PontoCompatibilizacao) => ({
+    x: matriz.a * ponto.x + matriz.c * ponto.y + matriz.e,
+    y: matriz.b * ponto.x + matriz.d * ponto.y + matriz.f,
+  }), []);
+
+  const inverterMatriz = (matriz: ReturnType<typeof matrizDaPlanta>, ponto: PontoCompatibilizacao) => {
+    const determinante = matriz.a * matriz.d - matriz.b * matriz.c;
+    if (Math.abs(determinante) < 0.000001) return ponto;
+    const x = ponto.x - matriz.e;
+    const y = ponto.y - matriz.f;
+    return {
+      x: (matriz.d * x - matriz.c * y) / determinante,
+      y: (-matriz.b * x + matriz.a * y) / determinante,
+    };
+  };
+
+  const pontosDaPlanta = useCallback((planta: PlantaItem): PontoCompatibilizacao[] => {
+    const pontos: PontoCompatibilizacao[] = [];
+    const adicionar = (x: number | null | undefined, y: number | null | undefined) => {
+      if (typeof x === "number" && typeof y === "number") pontos.push({ x, y });
+    };
+    adicionar(planta.ref1_x, planta.ref1_y);
+    adicionar(planta.ref2_x, planta.ref2_y);
+    (verticesVetoriais[planta.id] ?? []).forEach((ponto) => adicionar(ponto.x, ponto.y));
+    tarefas.filter((t) => t.planta_id === planta.planta_id).forEach((t) => {
+      adicionar(t.ponto_x, t.ponto_y);
+      const vertices = t.localizacao_tipo === "regiao" && t.regiao?.vertices
+        ? t.regiao.vertices
+        : t.localizacao_detalhe?.pontos;
+      if (Array.isArray(vertices)) vertices.forEach((p) => adicionar(p.x, p.y));
+    });
+    if (planta.e_base) choques.forEach((c) => adicionar(c.ponto_x, c.ponto_y));
+    return pontos;
+  }, [verticesVetoriais, tarefas, choques]);
+
+  const indiceSnap = useMemo(() => {
+    const tamanhoCelula = 32;
+    const celulas = new Map<string, { plantaId: string; pontoLocal: PontoCompatibilizacao; pontoComposicao: PontoCompatibilizacao }[]>();
+    const todos: { plantaId: string; pontoLocal: PontoCompatibilizacao; pontoComposicao: PontoCompatibilizacao }[] = [];
+    const indicesLocais = new Map<string, { celulas: Map<string, PontoCompatibilizacao[]>; todos: PontoCompatibilizacao[] }>();
+
+    for (const planta of plantasComp) {
+      if (!planta.dimensoes) continue;
+      const pontosLocais = verticesVetoriais[planta.id] ?? [];
+      const celulasLocais = new Map<string, PontoCompatibilizacao[]>();
+      for (const ponto of pontosLocais) {
+        const chave = `${Math.floor(ponto.x / tamanhoCelula)}:${Math.floor(ponto.y / tamanhoCelula)}`;
+        const itens = celulasLocais.get(chave) ?? [];
+        itens.push(ponto);
+        celulasLocais.set(chave, itens);
+      }
+      indicesLocais.set(planta.id, { celulas: celulasLocais, todos: pontosLocais });
+
+      if (!planta.visivel) continue;
+      const matriz = matrizDaPlanta(planta);
+      for (const ponto of pontosDaPlanta(planta)) {
+        const composicao = aplicarMatriz(matriz, {
+          x: ponto.x,
+          y: planta.dimensoes.altura - ponto.y,
+        });
+        const candidato = { plantaId: planta.id, pontoLocal: ponto, pontoComposicao: composicao };
+        todos.push(candidato);
+        const celulaX = Math.floor(composicao.x / tamanhoCelula);
+        const celulaY = Math.floor(composicao.y / tamanhoCelula);
+        const chaveCelula = `${celulaX}:${celulaY}`;
+        const pontosCelula = celulas.get(chaveCelula) ?? [];
+        pontosCelula.push(candidato);
+        celulas.set(chaveCelula, pontosCelula);
+      }
+    }
+
+    return { celulas, todos, indicesLocais, tamanhoCelula };
+  }, [plantasComp, pontosDaPlanta, matrizDaPlanta, aplicarMatriz, verticesVetoriais]);
+
+  const candidatosProximos = (ponto: PontoCompatibilizacao, raio: number) => {
+    const { celulas, todos, tamanhoCelula } = indiceSnap;
+    const minX = Math.floor((ponto.x - raio) / tamanhoCelula);
+    const maxX = Math.floor((ponto.x + raio) / tamanhoCelula);
+    const minY = Math.floor((ponto.y - raio) / tamanhoCelula);
+    const maxY = Math.floor((ponto.y + raio) / tamanhoCelula);
+    const quantidadeCelulas = (maxX - minX + 1) * (maxY - minY + 1);
+    if (quantidadeCelulas > 64) return todos;
+
+    const proximos: { plantaId: string; pontoLocal: PontoCompatibilizacao; pontoComposicao: PontoCompatibilizacao }[] = [];
+    for (let x = minX; x <= maxX; x += 1) {
+      for (let y = minY; y <= maxY; y += 1) {
+        proximos.push(...(celulas.get(`${x}:${y}`) ?? []));
+      }
+    }
+    return proximos;
+  };
+
+  const verticesLocaisProximos = (plantaId: string, ponto: PontoCompatibilizacao, raio: number) => {
+    const indice = indiceSnap.indicesLocais.get(plantaId);
+    if (!indice) return [];
+    const minX = Math.floor((ponto.x - raio) / indiceSnap.tamanhoCelula);
+    const maxX = Math.floor((ponto.x + raio) / indiceSnap.tamanhoCelula);
+    const minY = Math.floor((ponto.y - raio) / indiceSnap.tamanhoCelula);
+    const maxY = Math.floor((ponto.y + raio) / indiceSnap.tamanhoCelula);
+    const resultado: PontoCompatibilizacao[] = [];
+    for (let x = minX; x <= maxX; x += 1) {
+      for (let y = minY; y <= maxY; y += 1) {
+        resultado.push(...(indice.celulas.get(`${x}:${y}`) ?? []));
+      }
+    }
+    return resultado;
+  };
+
+  const verticeLocalMaisProximo = (plantaId: string, ponto: PontoCompatibilizacao) => {
+    const indice = indiceSnap.indicesLocais.get(plantaId);
+    if (!indice) return null;
+    const celulaCentralX = Math.floor(ponto.x / indiceSnap.tamanhoCelula);
+    const celulaCentralY = Math.floor(ponto.y / indiceSnap.tamanhoCelula);
+    let melhor: PontoCompatibilizacao | null = null;
+    let menorDistancia = Number.POSITIVE_INFINITY;
+    const planta = plantasComp.find((item) => item.id === plantaId);
+    if (!planta?.dimensoes) return null;
+    const maxAnel = Math.ceil(Math.max(planta.dimensoes.largura, planta.dimensoes.altura) / indiceSnap.tamanhoCelula);
+
+    for (let anel = 0; anel <= maxAnel; anel += 1) {
+      for (let x = celulaCentralX - anel; x <= celulaCentralX + anel; x += 1) {
+        for (let y = celulaCentralY - anel; y <= celulaCentralY + anel; y += 1) {
+          if (anel > 0 && x !== celulaCentralX - anel && x !== celulaCentralX + anel && y !== celulaCentralY - anel && y !== celulaCentralY + anel) continue;
+          for (const candidato of indice.celulas.get(`${x}:${y}`) ?? []) {
+            const distancia = Math.hypot(ponto.x - candidato.x, ponto.y - candidato.y);
+            if (distancia < menorDistancia) {
+              melhor = candidato;
+              menorDistancia = distancia;
+            }
+          }
+        }
+      }
+
+      const esquerda = ponto.x - (celulaCentralX - anel) * indiceSnap.tamanhoCelula;
+      const direita = (celulaCentralX + anel + 1) * indiceSnap.tamanhoCelula - ponto.x;
+      const baixo = ponto.y - (celulaCentralY - anel) * indiceSnap.tamanhoCelula;
+      const cima = (celulaCentralY + anel + 1) * indiceSnap.tamanhoCelula - ponto.y;
+      if (melhor && menorDistancia <= Math.min(esquerda, direita, baixo, cima)) break;
+    }
+    return melhor ? { ponto: melhor, distancia: menorDistancia } : null;
+  };
+
+  const pontoLocalDaTela = (e: Pick<MouseEvent, "clientX" | "clientY">, planta: PlantaItem) => {
+    if (!planta.dimensoes) return null;
+    const composicao = composicaoRef.current;
+    if (!composicao) return null;
+    const rect = composicao.getBoundingClientRect();
+    const telaLocal = {
+      x: (e.clientX - rect.left) / escala,
+      y: (e.clientY - rect.top) / escala,
+    };
+    const localRenderizado = inverterMatriz(matrizDaPlanta(planta), telaLocal);
+    return {
+      x: localRenderizado.x,
+      y: planta.dimensoes.altura - localRenderizado.y,
+    };
+  };
+
+  const snapDaPlanta = (planta: PlantaItem, ponto: PontoCompatibilizacao): ResultadoSnap | null => {
+    if (!planta.dimensoes || !plantaBase?.dimensoes) return null;
+    const matrizAlvo = matrizDaPlanta(planta);
+    const escalaAlvo = Math.hypot(matrizAlvo.a, matrizAlvo.b);
+    const raioPdf = 24 / (escala * escalaAlvo);
+    const candidatosLocais = verticesLocaisProximos(planta.id, ponto, raioPdf);
+    const verticeLocal = pontoMaisProximo(ponto, candidatosLocais, raioPdf);
+    if (verticeLocal) {
+      return {
+        ponto: verticeLocal,
+        fonte: "esta planta",
+        distancia: Math.hypot(ponto.x - verticeLocal.x, ponto.y - verticeLocal.y),
+        valido: true,
+      };
+    }
+
+    const maisProximoLocal = verticeLocalMaisProximo(planta.id, ponto);
+
+    const pontoPagina = {
+      x: ponto.x,
+      y: planta.dimensoes.altura - ponto.y,
+    };
+    const pontoComposicao = aplicarMatriz(matrizAlvo, pontoPagina);
+    let melhor: { plantaId: string; pontoLocal: PontoCompatibilizacao; pontoComposicao: PontoCompatibilizacao } | null = null;
+    let menorDistancia = raioPdf;
+    for (const candidato of candidatosProximos(pontoComposicao, raioPdf)) {
+      if (candidato.plantaId === planta.id || plantasComp.find((item) => item.id === candidato.plantaId)?.visivel !== true) continue;
+      const distancia = Math.hypot(
+        pontoComposicao.x - candidato.pontoComposicao.x,
+        pontoComposicao.y - candidato.pontoComposicao.y,
+      );
+      if (distancia < menorDistancia) {
+        melhor = candidato;
+        menorDistancia = distancia;
+      }
+    }
+    if (!melhor) {
+      return maisProximoLocal ? {
+        ponto: maisProximoLocal.ponto,
+        fonte: "esta planta",
+        distancia: maisProximoLocal.distancia,
+        valido: false,
+      } : null;
+    }
+    const localComposicao = inverterMatriz(matrizAlvo, melhor.pontoComposicao);
+    const pontoLocal = { x: localComposicao.x, y: planta.dimensoes.altura - localComposicao.y };
+    const distancia = Math.hypot(pontoComposicao.x - melhor.pontoComposicao.x, pontoComposicao.y - melhor.pontoComposicao.y);
+    return {
+      ponto: pontoLocal,
+      fonte: "outra planta",
+      distancia,
+      valido: distancia < raioPdf,
+    };
+  };
+
   const aoClicarPlanta = async (e: React.MouseEvent) => {
+    if (modoSelecaoViewport) return;
+    if (marcandoRef) {
+      const planta = plantasComp.find((item) => item.id === marcandoRef.plantaId);
+      if (!planta?.dimensoes) return;
+      const pontoLocal = pontoLocalDaTela(e, planta);
+      if (!pontoLocal) return;
+      const resultadoSnap = snapDaPlanta(planta, pontoLocal);
+      const ponto = resultadoSnap?.valido ? resultadoSnap.ponto : pontoLocal;
+      void capturarReferencia(planta, marcandoRef.refIndex, ponto);
+      return;
+    }
     const pt = telaParaBasePdf(e.clientX, e.clientY);
     if (!pt) return;
 
@@ -186,16 +444,49 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
     }
   };
 
-  const salvarReferencia = async (plantaId: string, refIndex: 1 | 2, x: number, y: number) => {
-    const p = plantasComp.find(p => p.id === plantaId);
-    if (!p) return;
-    
-    const dados = refIndex === 1 
-      ? { ref1_x: x, ref1_y: y } 
-      : { ref2_x: x, ref2_y: y };
-      
-    setPlantasComp(prev => prev.map(x_1 => x_1.id === plantaId ? { ...x_1, ...dados } : x_1));
-    await atualizarPlantaCompatibilizacao(plantaId, dados);
+  const iniciarMarcacaoReferencia = (plantaId: string, refIndex: 1 | 2) => {
+    setModoSelecaoViewport(false);
+    setModoChoque(false);
+    setReferenciasPendentes({ plantaId, ref1: null, ref2: null });
+    setMarcandoRef({ plantaId, refIndex });
+  };
+
+  const capturarReferencia = async (planta: PlantaItem, refIndex: 1 | 2, ponto: PontoCompatibilizacao) => {
+    const pendentes = referenciasPendentes?.plantaId === planta.id
+      ? referenciasPendentes
+      : { plantaId: planta.id, ref1: null, ref2: null };
+    const atualizados = {
+      ...pendentes,
+      [refIndex === 1 ? "ref1" : "ref2"]: ponto,
+    };
+    const proximoIndex: 1 | 2 = refIndex === 1 ? 2 : 1;
+    const proximoPonto = proximoIndex === 1 ? atualizados.ref1 : atualizados.ref2;
+
+    if (proximoPonto && Math.hypot(proximoPonto.x - ponto.x, proximoPonto.y - ponto.y) < 1) {
+      window.alert("Selecione dois vertices distintos para alinhar a planta.");
+      return;
+    }
+
+    if (!proximoPonto) {
+      setReferenciasPendentes(atualizados);
+      setMarcandoRef({ plantaId: planta.id, refIndex: proximoIndex });
+      return;
+    }
+
+    const dados = {
+      ref1_x: atualizados.ref1!.x,
+      ref1_y: atualizados.ref1!.y,
+      ref2_x: atualizados.ref2!.x,
+      ref2_y: atualizados.ref2!.y,
+    };
+    const resultado = await atualizarPlantaCompatibilizacao(planta.id, dados);
+    if (resultado.error) {
+      console.error("Erro ao salvar referencias da planta:", resultado.error);
+      window.alert("Nao foi possivel salvar os pontos de referencia.");
+      return;
+    }
+    setPlantasComp((anteriores) => anteriores.map((item) => item.id === planta.id ? { ...item, ...dados } : item));
+    setReferenciasPendentes(null);
     setMarcandoRef(null);
   };
 
@@ -339,24 +630,35 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
                     className="flex-1" />
                 </div>
                 {!p.e_base && (
-                  <div className="text-xs space-y-1">
-                    <p className="text-muted-foreground mb-1">Alinhamento</p>
-                    <div className="grid grid-cols-2 gap-2">
+                <div className="text-xs space-y-1">
+                  <p className="text-muted-foreground mb-1">Alinhamento</p>
+                  <p className="text-[10px] text-muted-foreground" role="status">
+                    {estadoVerticesVetoriais[p.id] === "carregando"
+                      ? "Lendo vertices vetoriais..."
+                      : estadoVerticesVetoriais[p.id] === "erro"
+                        ? "Nao foi possivel ler os vetores desta pagina."
+                        : typeof verticesVetoriais[p.id] !== "undefined"
+                          ? verticesVetoriais[p.id].length > 0
+                            ? `Snap vetorial: ${verticesVetoriais[p.id].length} candidatos nesta pagina.`
+                            : "Nenhum caminho vetorial detectado nesta pagina."
+                          : "Aguardando carregamento da pagina para ler vetores."}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
                       <Botao 
                         variante={marcandoRef?.plantaId === p.id && marcandoRef.refIndex === 1 ? "primario" : "contorno"} 
                         tamanho="sm"
-                        onClick={() => setMarcandoRef({ plantaId: p.id, refIndex: 1 })}
+                         onClick={() => iniciarMarcacaoReferencia(p.id, 1)}
                         className="text-[10px] h-6 px-1"
                       >
-                        {p.ref1_x ? "Ponto 1 (Ok)" : "Marcar Ponto 1"}
+          {referenciasCompatibilizacaoValidas(p) ? "Ponto 1 (Ok)" : "Marcar Ponto 1"}
                       </Botao>
                       <Botao 
                         variante={marcandoRef?.plantaId === p.id && marcandoRef.refIndex === 2 ? "primario" : "contorno"} 
                         tamanho="sm"
-                        onClick={() => setMarcandoRef({ plantaId: p.id, refIndex: 2 })}
+                         onClick={() => iniciarMarcacaoReferencia(p.id, 2)}
                         className="text-[10px] h-6 px-1"
                       >
-                        {p.ref2_x ? "Ponto 2 (Ok)" : "Marcar Ponto 2"}
+          {referenciasCompatibilizacaoValidas(p) ? "Ponto 2 (Ok)" : "Marcar Ponto 2"}
                       </Botao>
                     </div>
                   </div>
@@ -364,22 +666,33 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
                 {p.e_base && (
                   <div className="text-xs space-y-1">
                     <p className="text-muted-foreground mb-1">Alinhamento Base</p>
+                    <p className="text-[10px] text-muted-foreground" role="status">
+                      {estadoVerticesVetoriais[p.id] === "carregando"
+                        ? "Lendo vertices vetoriais..."
+                        : estadoVerticesVetoriais[p.id] === "erro"
+                          ? "Nao foi possivel ler os vetores desta pagina."
+                          : typeof verticesVetoriais[p.id] !== "undefined"
+                            ? verticesVetoriais[p.id].length > 0
+                              ? `Snap vetorial: ${verticesVetoriais[p.id].length} candidatos nesta pagina.`
+                              : "Nenhum caminho vetorial detectado nesta pagina."
+                            : "Aguardando carregamento da pagina para ler vetores."}
+                    </p>
                     <div className="grid grid-cols-2 gap-2">
                       <Botao 
                         variante={marcandoRef?.plantaId === p.id && marcandoRef.refIndex === 1 ? "primario" : "contorno"} 
                         tamanho="sm"
-                        onClick={() => setMarcandoRef({ plantaId: p.id, refIndex: 1 })}
+                         onClick={() => iniciarMarcacaoReferencia(p.id, 1)}
                         className="text-[10px] h-6 px-1"
                       >
-                        {p.ref1_x ? "Ponto 1 (Ok)" : "Marcar Ponto 1"}
+          {referenciasCompatibilizacaoValidas(p) ? "Ponto 1 (Ok)" : "Marcar Ponto 1"}
                       </Botao>
                       <Botao 
                         variante={marcandoRef?.plantaId === p.id && marcandoRef.refIndex === 2 ? "primario" : "contorno"} 
                         tamanho="sm"
-                        onClick={() => setMarcandoRef({ plantaId: p.id, refIndex: 2 })}
+                         onClick={() => iniciarMarcacaoReferencia(p.id, 2)}
                         className="text-[10px] h-6 px-1"
                       >
-                        {p.ref2_x ? "Ponto 2 (Ok)" : "Marcar Ponto 2"}
+          {referenciasCompatibilizacaoValidas(p) ? "Ponto 2 (Ok)" : "Marcar Ponto 2"}
                       </Botao>
                     </div>
                   </div>
@@ -530,20 +843,31 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
           <Botao 
             variante={modoChoque ? "perigo" : "contorno"} 
             className="w-full"
-            onClick={() => { setModoChoque(!modoChoque); setNovoChoquePonto(null); }}
+            onClick={() => { setModoChoque(!modoChoque); setMarcandoRef(null); setReferenciasPendentes(null); setSnapPreview(null); setModoSelecaoViewport(false); setNovoChoquePonto(null); }}
           >
             <AlertTriangle className="h-4 w-4 mr-2" />
             {modoChoque ? "Cancelar Choque" : "Sinalizar Choque"}
           </Botao>
           
-          <Botao 
-            variante="contorno" 
-            className="w-full mt-2"
-            onClick={() => setModalExportar(true)}
-          >
-            <FileDown className="h-4 w-4 mr-2" />
-            Exportar em PDF
-          </Botao>
+           <Botao
+             variante="contorno"
+             className="w-full mt-2"
+             onClick={() => { setModoSelecaoViewport((atual) => !atual); setModoChoque(false); setMarcandoRef(null); setReferenciasPendentes(null); setSnapPreview(null); setNovoChoquePonto(null); }}
+           >
+             <Crop className="h-4 w-4 mr-2" />
+             {modoSelecaoViewport ? "Cancelar seleção de área" : "Selecionar área de exportação"}
+           </Botao>
+           {viewportExportacao && (
+             <p className="mt-2 text-xs text-slate-600">Área de exportação selecionada. Você poderá recortar ou expandir para uma folha no próximo passo.</p>
+           )}
+           <Botao
+             variante="contorno"
+             className="w-full mt-2"
+             onClick={() => setModalExportar(true)}
+           >
+             <FileDown className="h-4 w-4 mr-2" />
+             Exportar em PDF
+           </Botao>
         </div>
       </div>
 
@@ -573,21 +897,69 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
         {marcandoRef && (
           <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-blue-600 text-white px-4 py-2 rounded-full shadow-lg z-50 flex items-center gap-3">
             <span className="font-medium text-sm">
-              Clique na planta para marcar o Ponto {marcandoRef.refIndex === 1 ? '1' : '2'}
+              Clique na prancha para marcar o Ponto {marcandoRef.refIndex === 1 ? '1' : '2'}; selecione também o outro ponto para concluir o alinhamento.
             </span>
-            <Botao variante="secundario" tamanho="sm" className="h-6 text-xs px-2" onClick={() => setMarcandoRef(null)}>
+            <span className={`rounded-full px-2 py-1 text-xs font-semibold ${snapPreview?.valido ? "bg-amber-300 text-slate-950" : "bg-blue-700 text-blue-100"}`}>
+              {snapPreview?.valido
+                ? `Snap: ${snapPreview.fonte} (${Math.round(snapPreview.distancia * escala)} px)`
+                : snapPreview
+                  ? `Mais próximo: ${Math.round(snapPreview.distancia * escala)} px · PDF (${Math.round(snapPreview.ponto.x)}, ${Math.round(snapPreview.ponto.y)})`
+                  : "Procurando vértice..."}
+            </span>
+      <Botao variante="secundario" tamanho="sm" className="h-6 text-xs px-2" onClick={() => { setMarcandoRef(null); setReferenciasPendentes(null); setSnapPreview(null); }}>
               Cancelar
             </Botao>
           </div>
         )}
 
         <div 
-          ref={containerRef}
-          className={`flex-1 overflow-auto bg-slate-300 relative ${modoChoque || marcandoRef ? 'cursor-crosshair' : 'cursor-grab'}`}
-          onClick={aoClicarPlanta}
-        >
-          {plantaBase && plantaBase.urlPdf ? (
-            <div 
+           ref={containerRef}
+           className={`flex-1 overflow-auto bg-slate-300 relative ${modoChoque || marcandoRef || modoSelecaoViewport ? 'cursor-crosshair' : 'cursor-grab'}`}
+           onClick={aoClicarPlanta}
+           onMouseMove={(e) => {
+             if (!marcandoRef) return;
+             const planta = plantasComp.find((item) => item.id === marcandoRef.plantaId);
+             if (!planta?.dimensoes) return;
+             const pontoLocal = pontoLocalDaTela(e, planta);
+             if (pontoLocal) setSnapPreview(snapDaPlanta(planta, pontoLocal));
+           }}
+           onPointerDown={(e) => {
+             if (!modoSelecaoViewport) return;
+             e.currentTarget.setPointerCapture(e.pointerId);
+             const ponto = telaParaBasePdf(e.clientX, e.clientY);
+             if (ponto) {
+               setViewportInicio(ponto);
+               setViewportAtual(ponto);
+             }
+           }}
+           onPointerMove={(e) => {
+             if (!modoSelecaoViewport || !viewportInicio) return;
+             const ponto = telaParaBasePdf(e.clientX, e.clientY);
+             if (ponto) setViewportAtual(ponto);
+           }}
+           onPointerUp={(e) => {
+             if (!modoSelecaoViewport || !viewportInicio) return;
+             const ponto = telaParaBasePdf(e.clientX, e.clientY);
+             if (ponto) {
+               const caixa = normalizarRetanguloPdf(viewportInicio, ponto);
+               if (caixa.maxX - caixa.minX > 10 && caixa.maxY - caixa.minY > 10) {
+                 setViewportExportacao(caixa);
+               }
+             }
+             setViewportInicio(null);
+             setViewportAtual(null);
+             if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+               e.currentTarget.releasePointerCapture(e.pointerId);
+             }
+           }}
+           onPointerCancel={() => {
+             setViewportInicio(null);
+             setViewportAtual(null);
+           }}
+           >
+           {plantaBase && plantaBase.urlPdf ? (
+             <div
+               ref={composicaoRef}
               className="relative m-auto"
               style={{
                 width: plantaBase.dimensoes ? plantaBase.dimensoes.largura * escala : 'auto',
@@ -606,7 +978,7 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
                   if (!p.visivel || !p.urlPdf) return null;
                   
                   let matrix = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
-                  if (!p.e_base && p.ref1_x && p.ref2_x && plantaBase.ref1_x && plantaBase.ref2_x) {
+                   if (!p.e_base && p.ref1_x !== null && p.ref2_x !== null && plantaBase.ref1_x !== null && plantaBase.ref2_x !== null) {
                     const bH = plantaBase.dimensoes?.altura || 0;
                     const tH = p.dimensoes?.altura || 0;
                     if (bH && tH) {
@@ -627,40 +999,44 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
                          opacity: plantaDestaque === p.id ? 1 : p.opacidade,
                          zIndex: marcandoRef?.plantaId === p.id ? 40 : (p.e_base ? 10 : 20),
                          mixBlendMode: (marcandoRef?.plantaId === p.id) ? "normal" : "multiply",
-                         transform: (p.e_base || marcandoRef?.plantaId === p.id) ? 'none' : `matrix(${matrix.a}, ${matrix.b}, ${matrix.c}, ${matrix.d}, ${matrix.e * safeRenderEscala}, ${matrix.f * safeRenderEscala})`
+                      transform: (p.e_base || !referenciasCompatibilizacaoValidas(p) || !referenciasCompatibilizacaoValidas(plantaBase)) ? 'none' : `matrix(${matrix.a}, ${matrix.b}, ${matrix.c}, ${matrix.d}, ${matrix.e * safeRenderEscala}, ${matrix.f * safeRenderEscala})`
                       }}
-                      onClick={(e) => {
-                        if (marcandoRef?.plantaId === p.id) {
-                          e.stopPropagation();
-                          if (!p.dimensoes) return;
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          const proporcaoX = (e.clientX - rect.left) / rect.width;
-                          const proporcaoY = (e.clientY - rect.top) / rect.height;
-                          
-                          const pdfX = proporcaoX * p.dimensoes.largura;
-                          const pdfY = (1 - proporcaoY) * p.dimensoes.altura;
-                          
-                          salvarReferencia(p.id, marcandoRef.refIndex, pdfX, pdfY);
-                        }
-                      }}
-                     >
+                      >
                        <div style={{ filter: filtroDaPlanta(p.id, indice) }}>
                          <Document file={p.urlPdf}>
-                           <Page
+                          <Page
                              pageNumber={p.pagina}
                              scale={safeRenderEscala}
                              renderTextLayer={false}
                              renderAnnotationLayer={false}
-                           onLoadSuccess={(page: { getViewport: (options: { scale: number }) => { width: number; height: number } }) => {
-                             const vp = page.getViewport({ scale: 1 });
-                             setPlantasComp(prev => prev.map(x =>
-                               x.id === p.id ? { ...x, dimensoes: { largura: vp.width, altura: vp.height } } : x
-                             ));
-                           }}
+                            onLoadSuccess={async (page) => {
+                              const vp = page.getViewport({ scale: 1 });
+                              setPlantasComp(prev => prev.map(x =>
+                                x.id === p.id ? { ...x, dimensoes: { largura: vp.width, altura: vp.height } } : x
+                              ));
+                              if (verticesVetoriais[p.id] || extracoesVetoriaisEmAndamento.current.has(p.id)) return;
+                              extracoesVetoriaisEmAndamento.current.add(p.id);
+                              setEstadoVerticesVetoriais((atual) => ({ ...atual, [p.id]: "carregando" }));
+                              try {
+                                const pontos = await extrairVerticesVetoriaisPdf(page);
+                                setVerticesVetoriais((atual) => ({ ...atual, [p.id]: pontos }));
+                                setEstadoVerticesVetoriais((atual) => ({ ...atual, [p.id]: "concluido" }));
+                              } catch (error) {
+                                console.warn("Falha ao extrair vertices vetoriais da planta:", error);
+                                setVerticesVetoriais((atual) => ({ ...atual, [p.id]: [] }));
+                                setEstadoVerticesVetoriais((atual) => ({ ...atual, [p.id]: "erro" }));
+                              } finally {
+                                extracoesVetoriaisEmAndamento.current.delete(p.id);
+                              }
+                            }}
+                            onLoadError={(error) => {
+                              console.warn("Falha ao carregar pagina PDF para snap:", error);
+                              setEstadoVerticesVetoriais((atual) => ({ ...atual, [p.id]: "erro" }));
+                            }}
                          />
                        </Document>
                        </div>
-                     {p.dimensoes && p.ref1_x && p.ref1_y && (
+                      {p.dimensoes && p.ref1_x !== null && p.ref1_y !== null && (
                       <div 
                         className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center justify-center pointer-events-none z-50"
                         style={{ 
@@ -674,7 +1050,7 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
                         </span>
                       </div>
                     )}
-                    {p.dimensoes && p.ref2_x && p.ref2_y && (
+                    {p.dimensoes && p.ref2_x !== null && p.ref2_y !== null && (
                       <div 
                         className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center justify-center pointer-events-none z-50"
                         style={{ 
@@ -692,7 +1068,21 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
                 );
               })}
 
-              <div className="absolute inset-0 z-30 pointer-events-none">
+               <div className="absolute inset-0 z-[100] pointer-events-none">
+                 {marcandoRef && snapPreview && (() => {
+                    const p = plantasComp.find((planta) => planta.id === marcandoRef.plantaId);
+                    if (!p?.dimensoes || !plantaBase?.dimensoes) return null;
+                     const pontoPagina = {
+                       x: snapPreview.ponto.x,
+                       y: p.dimensoes.altura - snapPreview.ponto.y,
+                     };
+                     const pontoBase = aplicarMatriz(matrizDaPlanta(p), pontoPagina);
+                    return (
+                        <div className={`absolute -translate-x-1/2 -translate-y-1/2 z-[101] flex h-8 w-8 items-center justify-center rounded-full border-2 shadow-[0_0_0_4px_rgba(251,191,36,0.25)] ${snapPreview.valido ? "border-amber-400 bg-amber-300/40" : "border-slate-500 bg-white/50"}`} style={{ left: `${(pontoBase.x / plantaBase.dimensoes.largura) * 100}%`, top: `${(pontoBase.y / plantaBase.dimensoes.altura) * 100}%` }}>
+                        <Crosshair className={`h-6 w-6 drop-shadow ${snapPreview.valido ? "text-amber-700" : "text-slate-600"}`} />
+                      </div>
+                   );
+                 })()}
                 <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible pointer-events-none">
                   {tarefasFiltradas.map((t) => {
                     const plantaDaTarefa = plantasComp.find(p => p.planta_id === t.planta_id);
@@ -705,7 +1095,7 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
                     const transformPoint = (x: number, y: number) => {
                       let px = x;
                       let py = tDimensoes.altura - y;
-                      if (!plantaDaTarefa.e_base && plantaDaTarefa.ref1_x) {
+                       if (!plantaDaTarefa.e_base && plantaDaTarefa.ref1_x !== null && plantaDaTarefa.ref2_x !== null && plantaBase.ref1_x !== null && plantaBase.ref2_x !== null) {
                         const tH = tDimensoes.altura;
                         const mat = calcularMatrizTransformacao(
                           { x: plantaBase.ref1_x, y: bH - plantaBase.ref1_y },
@@ -713,8 +1103,10 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
                           { x: plantaDaTarefa.ref1_x, y: tH - plantaDaTarefa.ref1_y! },
                           { x: plantaDaTarefa.ref2_x, y: tH - plantaDaTarefa.ref2_y! }
                         );
-                        px = mat.a * px + mat.c * py + mat.e;
-                        py = mat.b * px + mat.d * py + mat.f;
+                         const novoPx = mat.a * px + mat.c * py + mat.e;
+                         const novoPy = mat.b * px + mat.d * py + mat.f;
+                         px = novoPx;
+                         py = novoPy;
                       }
                       return {
                         xPct: (px / bDimensoes.largura) * 100,
@@ -779,7 +1171,7 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
                   if (px === null) return null;
                   let py = tDimensoes.altura - t.ponto_y!;
 
-                  if (!plantaDaTarefa.e_base && plantaDaTarefa.ref1_x) {
+                   if (!plantaDaTarefa.e_base && plantaDaTarefa.ref1_x !== null && plantaDaTarefa.ref2_x !== null && plantaBase.ref1_x !== null && plantaBase.ref2_x !== null) {
                     const bH = bDimensoes.altura;
                     const tH = tDimensoes.altura;
                     const mat = calcularMatrizTransformacao(
@@ -838,7 +1230,7 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
                   );
                 })}
 
-                {novoChoquePonto && plantaBase.dimensoes && (
+                 {novoChoquePonto && plantaBase.dimensoes && (
                   <div 
                     className="absolute -translate-x-1/2 -translate-y-1/2 text-red-600 animate-pulse"
                     style={{ 
@@ -848,7 +1240,11 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
                   >
                     <AlertTriangle className="w-8 h-8 drop-shadow-md" fill="#fef08a" />
                   </div>
-                )}
+                 )}
+                 {modoSelecaoViewport && viewportInicio && viewportAtual && plantaBase.dimensoes && (() => {
+                   const caixa = normalizarRetanguloPdf(viewportInicio, viewportAtual);
+                   return <div className="absolute border-2 border-dashed border-amber-500 bg-amber-300/20" style={{ left: `${(caixa.minX / plantaBase.dimensoes.largura) * 100}%`, top: `${((plantaBase.dimensoes.altura - caixa.maxY) / plantaBase.dimensoes.altura) * 100}%`, width: `${((caixa.maxX - caixa.minX) / plantaBase.dimensoes.largura) * 100}%`, height: `${((caixa.maxY - caixa.minY) / plantaBase.dimensoes.altura) * 100}%` }} />;
+                 })()}
               </div>
               </div>
             </div>
@@ -871,7 +1267,8 @@ export default function VisualizadorCompatibilizacao({ obraNome, compatibilizaca
            transparenciaTarefas={transparenciaTarefas}
            transparenciaBordas={transparenciaBordas}
            plantaDestaque={plantaDestaque}
-         />
+           viewportExportacao={viewportExportacao}
+          />
       )}
     </div>
   );
