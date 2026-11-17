@@ -1,7 +1,7 @@
 "use client";
 
 import { PDFDocument, rgb, pushGraphicsState, popGraphicsState, concatTransformationMatrix, StandardFonts, BlendMode, degrees, PDFPage, PDFName, PDFStream, moveTo, lineTo, fillAndStroke, stroke, closePath, setFillingRgbColor, setStrokingRgbColor, setLineWidth, setGraphicsState } from "pdf-lib";
-import { calcularMatrizTransformacao } from "@/components/compatibilizacao/math";
+import { calcularMatrizTransformacao, expandirRetanguloParaProporcao, type RetanguloPdf } from "@/components/compatibilizacao/math";
 import type { ChoqueItem, PlantaItem, TarefaItem } from "@/components/compatibilizacao/visualizador-compatibilizacao";
 
 const CORES_STATUS_HEX: Record<string, string> = {
@@ -10,6 +10,22 @@ const CORES_STATUS_HEX: Record<string, string> = {
   concluido: "#10b981",
   aprovado: "#10b981",
   reprovado: "#ef4444",
+};
+
+export type TamanhoFolhaCompatibilizacao = "livre" | "A0" | "A1" | "A2" | "A3";
+export type OrientacaoCompatibilizacao = "paisagem" | "retrato";
+
+export interface OpcoesExportacaoCompatibilizacao {
+  viewport?: RetanguloPdf | null;
+  tamanhoFolha: TamanhoFolhaCompatibilizacao;
+  orientacao: OrientacaoCompatibilizacao;
+}
+
+const DIMENSOES_FOLHA_PT: Record<Exclude<TamanhoFolhaCompatibilizacao, "livre">, { largura: number; altura: number }> = {
+  A0: { largura: 3370.39, altura: 2383.94 },
+  A1: { largura: 2383.94, altura: 1683.78 },
+  A2: { largura: 1683.78, altura: 1190.55 },
+  A3: { largura: 1190.55, altura: 841.89 },
 };
 
 export async function exportarCompatibilizacaoPdf(
@@ -21,7 +37,11 @@ export async function exportarCompatibilizacaoPdf(
   transparenciaTarefas = 0,
   transparenciaBordas = 0,
   plantaDestaque: string | null = null,
-  aoProgresso?: (etapa: string, pct: number) => void
+  aoProgresso?: (etapa: string, pct: number) => void,
+  opcoes: OpcoesExportacaoCompatibilizacao = {
+    tamanhoFolha: "livre",
+    orientacao: "paisagem",
+  },
 ): Promise<{ blob: Blob; url: string }> {
   const notificar = (etapa: string, pct: number) => {
     if (aoProgresso) aoProgresso(etapa, pct);
@@ -89,7 +109,7 @@ export async function exportarCompatibilizacaoPdf(
   for (const rp of renderedPlans) {
     if (rp.isBase) continue;
     const p = rp.p;
-    if (p.ref1_x && p.ref2_x && plantaBase.ref1_x && plantaBase.ref2_x) {
+    if (p.ref1_x !== null && p.ref2_x !== null && plantaBase.ref1_x !== null && plantaBase.ref2_x !== null) {
       const mat = calcularMatrizTransformacao(
         { x: plantaBase.ref1_x, y: plantaBase.ref1_y },
         { x: plantaBase.ref2_x, y: plantaBase.ref2_y },
@@ -120,15 +140,34 @@ export async function exportarCompatibilizacaoPdf(
     }
   }
 
-  // Adicionando um pequeno padding para a legenda não ficar colada na borda
-  const padding = 50;
-  minX -= padding;
-  minY -= padding;
-  maxX += padding;
-  maxY += padding;
+  const padding = opcoes.viewport ? 0 : 50;
+  const composicao: RetanguloPdf = opcoes.viewport ?? { minX, minY, maxX, maxY };
+  let viewport = {
+    minX: composicao.minX - padding,
+    minY: composicao.minY - padding,
+    maxX: composicao.maxX + padding,
+    maxY: composicao.maxY + padding,
+  };
 
-  const unionWidth = maxX - minX;
-  const unionHeight = maxY - minY;
+  const dimensoesFolha = opcoes.tamanhoFolha === "livre"
+    ? null
+    : DIMENSOES_FOLHA_PT[opcoes.tamanhoFolha];
+  const larguraFolha = dimensoesFolha
+    ? (opcoes.orientacao === "paisagem" ? Math.max(dimensoesFolha.largura, dimensoesFolha.altura) : Math.min(dimensoesFolha.largura, dimensoesFolha.altura))
+    : viewport.maxX - viewport.minX;
+  const alturaFolha = dimensoesFolha
+    ? (opcoes.orientacao === "paisagem" ? Math.min(dimensoesFolha.largura, dimensoesFolha.altura) : Math.max(dimensoesFolha.largura, dimensoesFolha.altura))
+    : viewport.maxY - viewport.minY;
+
+  if (dimensoesFolha) {
+    viewport = expandirRetanguloParaProporcao(viewport, larguraFolha / alturaFolha);
+  }
+
+  const viewportWidth = viewport.maxX - viewport.minX;
+  const viewportHeight = viewport.maxY - viewport.minY;
+  const escalaSaida = Math.min(larguraFolha / viewportWidth, alturaFolha / viewportHeight);
+  const deslocamentoX = (larguraFolha - viewportWidth * escalaSaida) / 2;
+  const deslocamentoY = (alturaFolha - viewportHeight * escalaSaida) / 2;
 
   notificar("Montando documento PDF vetorial...", 40);
 
@@ -136,12 +175,12 @@ export async function exportarCompatibilizacaoPdf(
   const fontBold = await finalDoc.embedFont(StandardFonts.HelveticaBold);
   const fontNormal = await finalDoc.embedFont(StandardFonts.Helvetica);
 
-  const finalPage = finalDoc.addPage([unionWidth, unionHeight]);
+   const finalPage = finalDoc.addPage([larguraFolha, alturaFolha]);
 
   // Aplica o deslocamento global
   finalPage.pushOperators(
     pushGraphicsState(),
-    concatTransformationMatrix(1, 0, 0, 1, -minX, -minY)
+     concatTransformationMatrix(escalaSaida, 0, 0, escalaSaida, deslocamentoX - viewport.minX * escalaSaida, deslocamentoY - viewport.minY * escalaSaida)
   );
 
   notificar("Embutindo páginas vetoriais...", 50);
@@ -244,7 +283,7 @@ export async function exportarCompatibilizacaoPdf(
     if (!plantaDaTarefa || !plantaDaTarefa.dimensoes || !plantaDaTarefa.visivel) return;
 
     const transformPoint = (x: number, y: number) => {
-      if (!plantaDaTarefa.e_base && plantaDaTarefa.ref1_x) {
+      if (!plantaDaTarefa.e_base && plantaDaTarefa.ref1_x !== null && plantaDaTarefa.ref2_x !== null && plantaBase.ref1_x !== null && plantaBase.ref2_x !== null) {
         const mat = calcularMatrizTransformacao(
           { x: plantaBase.ref1_x, y: plantaBase.ref1_y },
           { x: plantaBase.ref2_x, y: plantaBase.ref2_y },
@@ -338,8 +377,8 @@ export async function exportarCompatibilizacaoPdf(
     const boxHeight = legendPadding * 2 + titleSize + 10 + (legendItems.length * lineHeight);
     
     // Posição no canto superior direito (PDF coordinates: 0,0 is bottom-left)
-    const boxX = unionWidth - boxWidth - legendMargin;
-    const boxY = unionHeight - boxHeight - legendMargin;
+     const boxX = larguraFolha - boxWidth - legendMargin;
+     const boxY = alturaFolha - boxHeight - legendMargin;
     
     // Fundo da legenda
     finalPage.drawRectangle({
@@ -398,7 +437,7 @@ export async function exportarCompatibilizacaoPdf(
     // Para facilitar a associação com a legenda
     finalPage.pushOperators(
       pushGraphicsState(),
-      concatTransformationMatrix(1, 0, 0, 1, -minX, -minY)
+      concatTransformationMatrix(escalaSaida, 0, 0, escalaSaida, deslocamentoX - viewport.minX * escalaSaida, deslocamentoY - viewport.minY * escalaSaida)
     );
     choques.forEach((c, i) => {
       const px = c.ponto_x;
@@ -412,7 +451,7 @@ export async function exportarCompatibilizacaoPdf(
         color: rgb(0, 0, 0) // texto preto acima do triângulo
       });
     });
-    finalPage.pushOperators(popGraphicsState());
+     finalPage.pushOperators(popGraphicsState());
   }
 
   notificar("Finalizando PDF...", 90);

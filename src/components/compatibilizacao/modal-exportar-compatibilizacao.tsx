@@ -10,9 +10,11 @@ import {
 import { Modal, Botao } from "@/components/ui";
 import {
   exportarCompatibilizacaoPdf,
+  type OpcoesExportacaoCompatibilizacao,
 } from "@/lib/pdf/exportador-compatibilizacao-pdf";
 import { baixarArquivoBlob } from "@/lib/pdf/exportador-planta-pdf";
 import type { ChoqueItem, PlantaItem, TarefaItem } from "./visualizador-compatibilizacao";
+import type { RetanguloPdf } from "./math";
 
 interface ModalExportarProps {
   aberto: boolean;
@@ -25,6 +27,7 @@ interface ModalExportarProps {
   transparenciaTarefas?: number;
   transparenciaBordas?: number;
   plantaDestaque: string | null;
+  viewportExportacao: RetanguloPdf | null;
 }
 
 export function ModalExportarCompatibilizacao({
@@ -38,11 +41,14 @@ export function ModalExportarCompatibilizacao({
   transparenciaTarefas = 0,
   transparenciaBordas = 0,
   plantaDestaque,
+  viewportExportacao,
 }: ModalExportarProps) {
   const [exportando, setExportando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [progresso, setProgresso] = useState<{ etapa: string; pct: number } | null>(null);
   const [concluido, setConcluido] = useState(false);
+  const [tamanhoFolha, setTamanhoFolha] = useState<OpcoesExportacaoCompatibilizacao["tamanhoFolha"]>("livre");
+  const [orientacao, setOrientacao] = useState<OpcoesExportacaoCompatibilizacao["orientacao"]>("paisagem");
 
   const aoExportar = async () => {
     setExportando(true);
@@ -60,7 +66,8 @@ export function ModalExportarCompatibilizacao({
         transparenciaTarefas,
         transparenciaBordas,
         plantaDestaque,
-        (etapa, pct) => setProgresso({ etapa, pct })
+        (etapa, pct) => setProgresso({ etapa, pct }),
+        { viewport: viewportExportacao, tamanhoFolha, orientacao },
       );
       
       const nomeArquivo = `Compatibilizacao_${compatibilizacaoNome.replace(/[^a-z0-9]/gi, '_')}.pdf`;
@@ -94,9 +101,26 @@ export function ModalExportarCompatibilizacao({
 
         <div className="space-y-4">
           <div className="rounded-md border border-azul-200 bg-azul-50/50 p-4">
-            <p className="text-sm font-medium text-azul-900">Dimensões do PDF Automáticas</p>
-            <p className="text-sm text-azul-800 mt-1">O tamanho final da prancha vai acompanhar exatamente o limite externo extremo gerado pela composição das plantas. Não haverá distorção ou perda da escala e posicionamento.</p>
-          </div>
+             <p className="text-sm font-medium text-azul-900">Enquadramento da prancha</p>
+             <p className="text-sm text-azul-800 mt-1">{viewportExportacao ? "A área selecionada será usada como recorte e expandida sem distorção quando uma folha for escolhida." : "Sem seleção, a composição completa será exportada."}</p>
+           </div>
+           <div className="grid grid-cols-2 gap-3">
+             <label className="text-sm">Folha
+               <select className="mt-1 w-full rounded border p-2" value={tamanhoFolha} onChange={(e) => setTamanhoFolha(e.target.value as OpcoesExportacaoCompatibilizacao["tamanhoFolha"])}>
+                 <option value="livre">Recorte exato</option>
+                 <option value="A0">A0</option>
+                 <option value="A1">A1</option>
+                 <option value="A2">A2</option>
+                 <option value="A3">A3</option>
+               </select>
+             </label>
+             <label className="text-sm">Orientação
+               <select className="mt-1 w-full rounded border p-2" value={orientacao} onChange={(e) => setOrientacao(e.target.value as OpcoesExportacaoCompatibilizacao["orientacao"])}>
+                 <option value="paisagem">Paisagem</option>
+                 <option value="retrato">Retrato</option>
+               </select>
+             </label>
+           </div>
         </div>
 
         {erro && (
