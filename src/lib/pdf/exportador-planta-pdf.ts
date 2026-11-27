@@ -51,6 +51,7 @@ export type TamanhoFolhaPdf = "A0" | "A1" | "A2" | "A3";
 
 export interface OpcoesExportacaoPlanta {
   tamanhoFolha: TamanhoFolhaPdf;
+  incluirLegenda: boolean;
   incluirDetalhamentoTarefas: boolean;
   incluirZoomPlanta: boolean;
   incluirFotosAnexos: boolean;
@@ -66,6 +67,7 @@ export interface OpcoesExportacaoPlanta {
 
 export const OPCOES_EXPORTACAO_PADRAO: OpcoesExportacaoPlanta = {
   tamanhoFolha: "A0",
+  incluirLegenda: true,
   incluirDetalhamentoTarefas: true,
   incluirZoomPlanta: true,
   incluirFotosAnexos: true,
@@ -1303,7 +1305,7 @@ export async function exportarPlantaIluminadaPdf(
   }
 
   const gruposVisiveis = Array.from(gruposLegenda.values());
-  if (gruposVisiveis.length > 0) {
+  if (opcoes.incluirLegenda && gruposVisiveis.length > 0) {
     const margem = 40;
     const largura = Math.min(920, Math.max(560, compositeCanvas.width * 0.24));
     const alturaMaxima = Math.max(260, compositeCanvas.height - margem * 2);
@@ -1737,7 +1739,7 @@ export async function exportarLevantamentoIluminadoPdf(
   });
 
   const configLegenda = opcoes.configLegenda;
-  const legendaVisivel = configLegenda?.visivel !== false;
+  const legendaVisivel = opcoes.incluirLegenda;
   const painelX = configLegenda?.posicao.endsWith("e")
     ? compositeCanvas.width - 640
     : 40;
@@ -1796,19 +1798,19 @@ export async function exportarLevantamentoIluminadoPdf(
     : compositeCanvas.height - alturaNecessaria - 40;
   const painelAltura = alturaNecessaria;
 
-  if (!legendaVisivel) {
-    ctx.globalAlpha = 0;
+  ctx.save();
+  ctx.globalAlpha = legendaVisivel ? 1 : 0;
+  {
+    ctx.fillStyle = configLegenda
+      ? hexParaRgba(configLegenda.corFundo, configLegenda.opacidade / 255)
+      : "rgba(15, 23, 42, 0.94)";
+    desenharRetanguloArredondado(ctx, painelX, painelY, painelLargura, painelAltura, raioPainel);
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
   }
-
-  ctx.fillStyle = configLegenda
-    ? hexParaRgba(configLegenda.corFundo, configLegenda.opacidade / 255)
-    : "rgba(15, 23, 42, 0.94)";
-  desenharRetanguloArredondado(ctx, painelX, painelY, painelLargura, painelAltura, raioPainel);
-  ctx.fill();
-
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
 
   let yAtual = painelY + paddingPainel;
 
@@ -2065,7 +2067,7 @@ export async function exportarLevantamentoIluminadoPdf(
     ctx.fillText("Nenhuma marcação no levantamento.", painelX + painelLargura / 2, yAtual + linhaAlturaEsc / 2);
   }
 
-  ctx.globalAlpha = 1;
+  ctx.restore();
 
   notificar("Inicializando documento PDF...", 40);
   const pdfDoc = await PDFDocument.create();
@@ -2488,34 +2490,36 @@ export async function exportarRelatorioRdoCompletoPdf(
       }
     });
 
-    const sW = 460;
-    const sH = 180;
-    const sX = compCanvas.width - sW - 40;
-    const sY = compCanvas.height - sH - 40;
+    if (opcoes.incluirLegenda) {
+      const sW = 460;
+      const sH = 180;
+      const sX = compCanvas.width - sW - 40;
+      const sY = compCanvas.height - sH - 40;
 
-    compCtx.fillStyle = "rgba(15, 23, 42, 0.94)";
-    desenharRetanguloArredondado(compCtx, sX, sY, sW, sH, 12);
-    compCtx.fill();
+      compCtx.fillStyle = "rgba(15, 23, 42, 0.94)";
+      desenharRetanguloArredondado(compCtx, sX, sY, sW, sH, 12);
+      compCtx.fill();
 
-    compCtx.strokeStyle = "rgba(255, 255, 255, 0.25)";
-    compCtx.lineWidth = 2;
-    compCtx.stroke();
+      compCtx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+      compCtx.lineWidth = 2;
+      compCtx.stroke();
 
-    compCtx.fillStyle = CONFIGURACAO_APLICACAO.corDestaque;
-    compCtx.font = "bold 18px sans-serif";
-    compCtx.textAlign = "left";
-    compCtx.textBaseline = "top";
-  compCtx.fillText(CONFIGURACAO_APLICACAO.nomeEmpresa.toUpperCase(), sX + 28, sY + 22);
+      compCtx.fillStyle = CONFIGURACAO_APLICACAO.corDestaque;
+      compCtx.font = "bold 18px sans-serif";
+      compCtx.textAlign = "left";
+      compCtx.textBaseline = "top";
+      compCtx.fillText(CONFIGURACAO_APLICACAO.nomeEmpresa.toUpperCase(), sX + 28, sY + 22);
 
-    compCtx.fillStyle = "#ffffff";
-    compCtx.font = "bold 20px sans-serif";
-    compCtx.fillText(`PLANTA: ${fig.plantaNome.toUpperCase()}`, sX + 28, sY + 52);
+      compCtx.fillStyle = "#ffffff";
+      compCtx.font = "bold 20px sans-serif";
+      compCtx.fillText(`PLANTA: ${fig.plantaNome.toUpperCase()}`, sX + 28, sY + 52);
 
-    compCtx.fillStyle = "#94a3b8";
-    compCtx.font = "14px sans-serif";
-    compCtx.fillText(`Página: ${fig.pagina} · Total de Marcações: ${fig.marcadores.length}`, sX + 28, sY + 82);
-    compCtx.fillText(`Formato: ${opcoes.tamanhoFolha} · Emissão: ${new Date().toLocaleDateString("pt-BR")}`, sX + 28, sY + 106);
-    compCtx.fillText("Clique nos pinos/regiões para ir à tarefa", sX + 28, sY + 130);
+      compCtx.fillStyle = "#94a3b8";
+      compCtx.font = "14px sans-serif";
+      compCtx.fillText(`Página: ${fig.pagina} · Total de Marcações: ${fig.marcadores.length}`, sX + 28, sY + 82);
+      compCtx.fillText(`Formato: ${opcoes.tamanhoFolha} · Emissão: ${new Date().toLocaleDateString("pt-BR")}`, sX + 28, sY + 106);
+      compCtx.fillText("Clique nos pinos/regiões para ir à tarefa", sX + 28, sY + 130);
+    }
 
     const dims = DIMENSOES_FOLHA_PT[opcoes.tamanhoFolha];
     const aspect = compCanvas.width / compCanvas.height;
