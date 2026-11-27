@@ -237,6 +237,30 @@ export function ModalExportarPlanta({
               <input
                 type="checkbox"
                 disabled={exportando}
+                checked={opcoes.incluirLegenda}
+                onChange={(e) =>
+                  setOpcoes((prev) => ({
+                    ...prev,
+                    incluirLegenda: e.target.checked,
+                  }))
+                }
+                className="mt-0.5 h-4 w-4 rounded border-superficie-300 text-azul-600 accent-azul-600"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 font-medium text-sm text-superficie-900">
+                  <Layers className="h-4 w-4 text-azul-600" />
+                  <span>Incluir legenda na prancha exportada</span>
+                </div>
+                <p className="text-xs text-superficie-500">
+                  Adiciona as cores, status e quantitativos correspondentes às marcações do documento.
+                </p>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-3 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                disabled={exportando}
                 checked={opcoes.incluirDetalhamentoTarefas}
                 onChange={(e) =>
                   setOpcoes((prev) => ({
