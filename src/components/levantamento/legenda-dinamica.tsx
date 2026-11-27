@@ -98,6 +98,17 @@ export function LegendaDinamica({
 
       {mostrandoConfig && aoMudarConfig && (
         <div className="p-3 border-b border-white/15 bg-black/40 text-xs space-y-2 select-none">
+          <label className="flex items-center gap-2 text-white/90">
+            <input
+              type="checkbox"
+              checked={config.visivel}
+              onChange={(e) =>
+                aoMudarConfig({ ...config, visivel: e.target.checked })
+              }
+              className="h-3.5 w-3.5 rounded border-white/30 accent-azul-400"
+            />
+            <span>Exibir legenda no visualizador</span>
+          </label>
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="text-[10px] text-white/70 block mb-1">

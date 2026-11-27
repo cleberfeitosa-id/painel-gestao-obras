@@ -74,6 +74,7 @@ export function Visualizador3D({
   const [espessuraTraco, setEspessuraTraco] = useState(1.0);
   const [vistaAtual, setVistaAtual] = useState<string>("iso_ne");
   const [circuitoFiltro, setCircuitoFiltro] = useState<string>("todos");
+  const [incluirLegendaExportacao, setIncluirLegendaExportacao] = useState(true);
 
   const listaCircuitos = useMemo(() => {
     const mapa = new Map<
@@ -895,7 +896,7 @@ export function Visualizador3D({
       sw: "bottom:16px;left:16px;",
       se: "bottom:16px;right:16px;",
     }[configLegenda.posicao];
-     const legendaExportacao = configLegenda.visivel
+     const legendaExportacao = incluirLegendaExportacao
        ? `<div class="legenda-exportada" style="${posicaoLegenda};background:${escaparHtml(configLegenda.corFundo)};color:${escaparHtml(configLegenda.corTexto)};opacity:${configLegenda.opacidade / 255};font-size:${configLegenda.tamanhoFonte}px"><strong>Resumo do Levantamento</strong>${resumoExibicao.distancias.map((d) => `<div>${escaparHtml(d.nome)}: ${formatarMetros(d.totalMetros)}</div>`).join("")}${resumoExibicao.descidasSubidas.map((d) => `<div>${escaparHtml(d.nome)}: ${formatarMetros(d.alturaTotal)} vertical</div>`).join("")}${resumoExibicao.cabosPorTipo.map((c) => `<div>${escaparHtml(c.tipoCabo)}${c.secaoMm2 ? ` · ${escaparHtml(c.secaoMm2)} mm²` : ""} · ${escaparHtml(obterNomeCorCabo(c.corCabo))}: ${formatarMetros(c.comprimentoTotal)}</div>`).join("")}</div>`
       : "";
 
@@ -1065,7 +1066,7 @@ export function Visualizador3D({
 
   return (
     <div className="relative w-full h-[720px] rounded-2xl overflow-hidden border border-superficie-800 bg-[#090d16] flex flex-col select-none">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-900/90 border-b border-slate-800 text-white z-20">
+       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-900/90 border-b border-slate-800 text-white z-20">
         <div className="flex items-center gap-1.5 overflow-x-auto">
           <div className="flex items-center gap-1 bg-slate-800 p-0.5 rounded-lg border border-slate-700">
             <button
@@ -1216,7 +1217,16 @@ export function Visualizador3D({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-1.5 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={incluirLegendaExportacao}
+                onChange={(e) => setIncluirLegendaExportacao(e.target.checked)}
+                className="h-3.5 w-3.5 rounded accent-azul-400"
+              />
+              Incluir legenda no PDF 3D
+            </label>
           <button
             type="button"
             onClick={exportarImagemPng}
