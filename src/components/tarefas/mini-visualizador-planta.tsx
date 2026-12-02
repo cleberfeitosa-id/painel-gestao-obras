@@ -315,7 +315,6 @@ export function MiniVisualizadorPlanta({
   const [filtroCircuitosAberto, setFiltroCircuitosAberto] = useState(false);
   const [tarefaSelecionada, setTarefaSelecionada] = useState<TarefaPlanta | null>(null);
   const [menuSobreposicao, setMenuSobreposicao] = useState<{
-    posicao: { x: number; y: number };
     tarefas: TarefaPlanta[];
   } | null>(null);
 
@@ -790,7 +789,7 @@ export function MiniVisualizadorPlanta({
         const pinScreenX = rect.left + (pos.esquerda / 100) * rect.width;
         const pinScreenY = rect.top + (pos.topo / 100) * rect.height;
         const dist = Math.hypot(clienteX - pinScreenX, clienteY - pinScreenY);
-        return dist <= 24;
+        return dist <= 12;
       }
       if (t.localizacao_tipo === "regiao" && t.regiao) {
         return pontoEmRegiao(pontoPdf, t.regiao);
@@ -835,7 +834,6 @@ export function MiniVisualizadorPlanta({
     } else if (tarefasNoLocal.length > 1) {
       setTarefaSelecionada(null);
       setMenuSobreposicao({
-        posicao: { x: e.clientX, y: e.clientY },
         tarefas: tarefasNoLocal,
       });
     } else {
@@ -1166,28 +1164,28 @@ export function MiniVisualizadorPlanta({
                           key={tarefa.id}
                           className={cn(
                             "absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none transition-transform",
-                            eAtual ? "z-30 scale-110" : "z-20",
+                            eAtual ? "z-30 scale-105" : "z-20",
                             modoEdicao && "opacity-40",
                             tarefaDestaque === tarefa.id &&
-                              "rounded-full ring-4 ring-azul-400/80 scale-125 z-40",
+                              "rounded-full ring-1 ring-azul-400/80 scale-110 z-40",
                           )}
                           style={{ left: `${pos.esquerda}%`, top: `${pos.topo}%` }}
                         >
                           {eAtual && !modoEdicao && (
-                            <span className="absolute -inset-2 rounded-full bg-azul-500/30 animate-ping pointer-events-none" />
+                            <span className="absolute -inset-0.5 rounded-full bg-azul-500/20 animate-ping pointer-events-none" />
                           )}
 
                           <div
                             className={cn(
-                              "group relative flex items-center justify-center rounded-full p-2",
+                              "group relative flex items-center justify-center rounded-full p-0.5",
                             )}
                           >
                             <span
                               className={cn(
-                                "block rounded-full shadow-md ring-2",
+                                "block rounded-full shadow-sm ring-1",
                                 eAtual
-                                  ? "h-5 w-5 ring-white bg-azul-600 ring-offset-2 ring-offset-azul-600 shadow-lg"
-                                  : cn("h-4 w-4 opacity-85 ring-white", SITUACAO_TAREFA[sit].pino),
+                                  ? "h-2.5 w-2.5 ring-white bg-azul-600 ring-offset-1 ring-offset-azul-600 shadow-sm"
+                                  : cn("h-1.5 w-1.5 opacity-85 ring-white", SITUACAO_TAREFA[sit].pino),
                               )}
                             />
 
@@ -1651,32 +1649,32 @@ export function MiniVisualizadorPlanta({
                           key={tarefa.id}
                           className={cn(
                             "absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none transition-transform",
-                            eAtual ? "z-30 scale-110" : "z-20",
+                            eAtual ? "z-30 scale-105" : "z-20",
                             modoEdicao && "opacity-40",
                             tarefaDestaque === tarefa.id &&
-                              "rounded-full ring-4 ring-azul-400/80 scale-125 z-40",
+                              "rounded-full ring-1 ring-azul-400/80 scale-110 z-40",
                           )}
                           style={{ left: `${pos.esquerda}%`, top: `${pos.topo}%` }}
                         >
                           {eAtual && !modoEdicao && (
-                            <span className="absolute -inset-2 rounded-full bg-azul-500/30 animate-ping pointer-events-none" />
+                            <span className="absolute -inset-0.5 rounded-full bg-azul-500/20 animate-ping pointer-events-none" />
                           )}
 
                           <div
                             className={cn(
-                              "group relative flex items-center justify-center rounded-full p-1.5 shadow-md ring-2 ring-white",
-                              eAtual && "ring-offset-2 ring-offset-azul-600 shadow-lg",
+                              "group relative flex items-center justify-center rounded-full p-0.5 ring-1 ring-white",
+                              eAtual && "ring-offset-1 ring-offset-azul-600"
                             )}
                           >
                             <span
                               className={cn(
                                 "flex items-center justify-center rounded-full",
                                 eAtual
-                                  ? "h-5 w-5 bg-azul-600"
-                                  : cn("h-4 w-4 opacity-85", SITUACAO_TAREFA[sit].pino),
+                                  ? "h-2.5 w-2.5 bg-azul-600"
+                                  : cn("h-1.5 w-1.5 opacity-85", SITUACAO_TAREFA[sit].pino),
                               )}
                             >
-                              <ArrowDownUp className="h-3 w-3 text-white" />
+                              <ArrowDownUp className="h-1 w-1 text-white" />
                             </span>
 
                             {eAtual && !modoEdicao && (
@@ -1975,7 +1973,6 @@ export function MiniVisualizadorPlanta({
 
       {menuSobreposicao && !modoEdicao && (
         <MenuTarefasSobrepostas
-          posicao={menuSobreposicao.posicao}
           tarefas={menuSobreposicao.tarefas}
           aoSelecionar={(t) => {
             setMenuSobreposicao(null);

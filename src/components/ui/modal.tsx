@@ -88,7 +88,7 @@ export function Modal({
       }}
       className={cn(
         "backdrop:bg-superficie-900/60 backdrop:backdrop-blur-sm",
-        "rounded-xl border border-borda bg-fundo-card shadow-2xl p-0 w-full",
+        "fixed left-1/2 top-1/2 m-0 max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl border border-borda bg-fundo-card p-0 shadow-2xl",
         estilosTamanho[tamanho],
         "[&[open]]:animate-[fadeIn_0.15s_ease-out]",
       )}

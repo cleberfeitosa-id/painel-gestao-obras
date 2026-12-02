@@ -1,12 +1,14 @@
 {
   "name": "painel-obras",
-  "version": "0.1.0",
+  "version": "0.1.3",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "playwright test tests/unit",
+    "sprint:registrar": "node scripts/registro-sprint.mjs"
   },
   "dependencies": {
     "@e965/xlsx": "^0.20.3",

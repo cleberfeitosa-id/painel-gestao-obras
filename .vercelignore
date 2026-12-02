@@ -7,3 +7,14 @@ build
 
 # Arquivos locais que nao devem subir para o build
 diretrizes.txt
+
+# Dados e artefatos locais, fora do deploy e do pacote da Vercel
+supabase/db.sql
+supabase/.temp/
+sprints/ref/
+tests/
+test-results/
+playwright-report/
+public/src/
+public/ELE-1.pdf
+src/app/qa-planta/

@@ -60,6 +60,7 @@ import {
 } from "@/lib/domain/rotulos";
 import { situacaoPrazo } from "@/lib/datas";
 import { cn } from "@/lib/utils";
+import { paginaInicialPlanta } from "@/lib/painel/plantas";
 import { Calibragem } from "./calibragem";
 import { ListaTarefasPlanta } from "./lista-tarefas-planta";
 import { MenuTarefasSobrepostas } from "./menu-tarefas-sobrepostas";
@@ -317,7 +318,7 @@ function Marcador({
     >
       <span
         className={cn(
-          "block h-3 w-3 rounded-full border-2 border-white shadow",
+          "block h-1.5 w-1.5 rounded-full border border-white shadow-sm",
           cor,
         )}
       />
@@ -414,10 +415,14 @@ export function VisualizadorPlanta({
 }: PropsAreaPlanta) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const paginaInicial = paginaInicialPlanta(
+    searchParams.get("pagina"),
+    planta.total_paginas,
+  );
   const associarParam = searchParams.get("associar") ?? searchParams.get("editarTarefa");
 
   const [urlAtual, setUrlAtual] = useState<string | null>(urlPdf);
-  const [paginaAtual, setPaginaAtual] = useState(1);
+  const [paginaAtual, setPaginaAtual] = useState(paginaInicial);
   const [numPaginas, setNumPaginas] = useState(planta.total_paginas);
   const [escala, setEscala] = useState(1);
   const [ajusteLargura, setAjusteLargura] = useState(true);
@@ -448,7 +453,6 @@ export function VisualizadorPlanta({
   const [modoLote, setModoLote] = useState(false);
   const [loteMarcadores, setLoteMarcadores] = useState<LoteMarcador[]>([]);
   const [menuSobreposicao, setMenuSobreposicao] = useState<{
-    posicao: { x: number; y: number };
     tarefas: TarefaPlanta[];
   } | null>(null);
 
@@ -888,7 +892,7 @@ export function VisualizadorPlanta({
         const pinScreenX = rect.left + (pos.esquerda / 100) * rect.width;
         const pinScreenY = rect.top + (pos.topo / 100) * rect.height;
         const dist = Math.hypot(clienteX - pinScreenX, clienteY - pinScreenY);
-        return dist <= 24;
+        return dist <= 12;
       }
       if (t.localizacao_tipo === "regiao" && t.regiao) {
         return pontoEmRegiao(pontoPdf, t.regiao);
@@ -952,7 +956,6 @@ export function VisualizadorPlanta({
         router.push(`/tarefas/${tarefasNoLocal[0].id}`);
       } else if (tarefasNoLocal.length > 1) {
         setMenuSobreposicao({
-          posicao: { x: e.clientX, y: e.clientY },
           tarefas: tarefasNoLocal,
         });
       } else {
@@ -1751,17 +1754,17 @@ export function VisualizadorPlanta({
                           className={cn(
                             "absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none",
                             tarefaDestaque === tarefa.id &&
-                              "rounded-lg border-2 border-dashed border-azul-600 bg-azul-600/30 p-1",
+                              "rounded-lg border border-dashed border-azul-600 bg-azul-600/30 p-0.5",
                           )}
                           style={{ left: `${pos.esquerda}%`, top: `${pos.topo}%` }}
                         >
                           <div
-                            className="rounded-full p-2"
+                            className="flex h-6 w-6 items-center justify-center rounded-full"
                             aria-label={`Tarefa: ${tarefa.titulo}`}
                           >
                             <span
                               className={cn(
-                                "block h-4 w-4 rounded-full opacity-[0.45] shadow ring-2 ring-white",
+                                "block h-1.5 w-1.5 rounded-full opacity-65 shadow-sm ring-1 ring-white",
                                 SITUACAO_TAREFA[sit].pino,
                               )}
                             />
@@ -2193,21 +2196,21 @@ export function VisualizadorPlanta({
                           className={cn(
                             "absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none",
                             tarefaDestaque === tarefa.id &&
-                              "rounded-lg border-2 border-dashed border-azul-600 bg-azul-600/30 p-1",
+                              "rounded-lg border border-dashed border-azul-600 bg-azul-600/30 p-0.5",
                           )}
                           style={{ left: `${pos.esquerda}%`, top: `${pos.topo}%` }}
                         >
                           <div
-                            className="flex items-center justify-center rounded-full p-1.5 shadow ring-2 ring-white"
+                            className="flex h-6 w-6 items-center justify-center rounded-full"
                             aria-label={`Tarefa: ${tarefa.titulo}`}
                           >
                             <span
                               className={cn(
-                                "flex h-4 w-4 items-center justify-center rounded-full opacity-[0.8]",
+                                "block h-2 w-2 rounded-full opacity-[0.8]",
                                 SITUACAO_TAREFA[sit].pino,
                               )}
                             >
-                              <ArrowDownUp className="h-3 w-3 text-white" />
+                              <ArrowDownUp className="h-1.5 w-1.5 text-white" />
                             </span>
                           </div>
                           {dicaTarefa === tarefa.id && (
@@ -2565,7 +2568,6 @@ export function VisualizadorPlanta({
 
       {menuSobreposicao && (
         <MenuTarefasSobrepostas
-          posicao={menuSobreposicao.posicao}
           tarefas={menuSobreposicao.tarefas}
           aoSelecionar={(t) => {
             setMenuSobreposicao(null);
