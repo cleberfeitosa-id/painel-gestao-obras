@@ -71,55 +71,6 @@ export async function solicitarRecuperacao(
   return { sucesso: true };
 }
 
-export async function cadastrar(
-  _estadoAnterior: { erro?: string; sucesso?: boolean },
-  formData: FormData,
-): Promise<{ erro?: string; sucesso?: boolean }> {
-  const nome = String(formData.get("nome") ?? "").trim();
-  const email = String(formData.get("email") ?? "").trim();
-  const telefone = String(formData.get("telefone") ?? "").trim();
-  const cargo = String(formData.get("cargo") ?? "").trim();
-  const senha = String(formData.get("senha") ?? "");
-  const confirmar = String(formData.get("confirmar_senha") ?? "");
-
-  if (!nome || !email || !senha) {
-    return { erro: "Preencha todos os campos obrigatorios." };
-  }
-  if (senha !== confirmar) {
-    return { erro: "As senhas nao coincidem." };
-  }
-  if (senha.length < 6) {
-    return { erro: "A senha deve ter pelo menos 6 caracteres." };
-  }
-
-  const supabase = await createClient();
-
-  const { data, error } = await supabase.auth.signUp({
-    email,
-    password: senha,
-    options: {
-      data: {
-        nome,
-        telefone: telefone || undefined,
-        cargo: cargo || undefined,
-      },
-    },
-  });
-
-  if (error) {
-    return { erro: traduzirErro(error.message) };
-  }
-
-  if (!data.session) {
-    return {
-      sucesso: true,
-    };
-  }
-
-  revalidatePath("/", "layout");
-  redirect("/painel");
-}
-
 export async function sair() {
   const supabase = await createClient();
   await supabase.auth.signOut();

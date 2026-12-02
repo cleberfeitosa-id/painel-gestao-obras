@@ -156,7 +156,7 @@ function FormularioLogin() {
           </details>
 
           <p className="mt-8 text-center text-sm text-superficie-500">
-            Ainda nao tem conta?{" "}
+            Precisa de acesso?{" "}
             <Link
               href="/cadastro"
               className="font-medium text-azul-600 hover:text-azul-700 transition-colors"

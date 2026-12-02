@@ -15,7 +15,9 @@ function tokenizar(formula: string): Token[] {
     else if (valor === ")") tokens.push({ tipo: "fecha", valor });
     else tokens.push({ tipo: "operador", valor });
   }
-  if (posicao !== formula.length || !tokens.length) throw new Error("Formula invalida.");
+  if (formula.slice(posicao).trim() !== "" || !tokens.length) {
+    throw new Error("Formula invalida.");
+  }
   return tokens;
 }
 

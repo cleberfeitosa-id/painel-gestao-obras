@@ -12,6 +12,8 @@
 
 # testing
 /coverage
+/test-results
+/playwright-report
 
 # next.js
 /.next/
@@ -46,3 +48,11 @@ next-env.d.ts
 .agents/
 opencode.json
 feature_list.json
+
+# artefatos sensiveis e referencias locais do Supabase
+/supabase/db.sql
+/supabase/.temp/
+/sprints/ref/
+/public/src/
+/public/ELE-1.pdf
+/src/app/qa-planta/

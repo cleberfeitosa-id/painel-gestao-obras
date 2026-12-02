@@ -1064,6 +1064,29 @@ export type Database = {
           },
         ]
       }
+      preferencias_painel: {
+        Row: {
+          usuario_id: string
+          plantas_ids: string[]
+        }
+        Insert: {
+          usuario_id: string
+          plantas_ids?: string[]
+        }
+        Update: {
+          usuario_id?: string
+          plantas_ids?: string[]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "preferencias_painel_usuario_id_fkey"
+            columns: ["usuario_id"]
+            isOneToOne: true
+            referencedRelation: "perfis"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       planta_calibracoes: {
         Row: {
           calibrado_por: string | null
@@ -1121,10 +1144,12 @@ export type Database = {
           arquivo_path: string
           criado_em: string
           criado_por: string | null
+          disciplina: string | null
           descricao: string | null
           id: string
           nome: string
           obra_id: string
+          subdisciplina: string | null
           tamanho_bytes: number | null
           total_paginas: number
         }
@@ -1133,10 +1158,12 @@ export type Database = {
           arquivo_path: string
           criado_em?: string
           criado_por?: string | null
+          disciplina?: string | null
           descricao?: string | null
           id?: string
           nome: string
           obra_id: string
+          subdisciplina?: string | null
           tamanho_bytes?: number | null
           total_paginas?: number
         }
@@ -1145,10 +1172,12 @@ export type Database = {
           arquivo_path?: string
           criado_em?: string
           criado_por?: string | null
+          disciplina?: string | null
           descricao?: string | null
           id?: string
           nome?: string
           obra_id?: string
+          subdisciplina?: string | null
           tamanho_bytes?: number | null
           total_paginas?: number
         }

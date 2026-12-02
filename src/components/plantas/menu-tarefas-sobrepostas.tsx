@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import {
   MapPin,
   Square,
@@ -23,7 +24,6 @@ import { cn } from "@/lib/utils";
 import type { TarefaPlanta } from "./tipos";
 
 interface MenuTarefasSobrepostasProps {
-  posicao: { x: number; y: number };
   tarefas: TarefaPlanta[];
   aoSelecionar: (tarefa: TarefaPlanta) => void;
   aoFechar: () => void;
@@ -31,13 +31,17 @@ interface MenuTarefasSobrepostasProps {
 }
 
 export function MenuTarefasSobrepostas({
-  posicao,
   tarefas,
   aoSelecionar,
   aoFechar,
   aoDestaque,
 }: MenuTarefasSobrepostasProps) {
   const menuRef = useRef<HTMLDivElement>(null);
+  const montado = useSyncExternalStore(
+    () => () => undefined,
+    () => true,
+    () => false,
+  );
 
   useEffect(() => {
     function aoTeclar(e: KeyboardEvent) {
@@ -47,29 +51,10 @@ export function MenuTarefasSobrepostas({
     return () => window.removeEventListener("keydown", aoTeclar);
   }, [aoFechar]);
 
-  const menuWidth = 320;
-  const menuEstimatedHeight = Math.min(380, 80 + tarefas.length * 75);
+  if (!montado) return null;
 
-  const left = Math.max(
-    16,
-    Math.min(
-      posicao.x,
-      typeof window !== "undefined" ? window.innerWidth - menuWidth - 16 : posicao.x,
-    ),
-  );
-
-  const top = Math.max(
-    16,
-    Math.min(
-      posicao.y,
-      typeof window !== "undefined"
-        ? window.innerHeight - menuEstimatedHeight - 16
-        : posicao.y,
-    ),
-  );
-
-  return (
-    <div className="fixed inset-0 z-50 overflow-hidden">
+  return createPortal((
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden px-4 py-4">
       <div
         className="absolute inset-0 bg-superficie-950/20 backdrop-blur-[1px]"
         onClick={aoFechar}
@@ -77,8 +62,10 @@ export function MenuTarefasSobrepostas({
 
       <div
         ref={menuRef}
-        style={{ left: `${left}px`, top: `${top}px` }}
-        className="fixed z-50 w-80 max-w-[calc(100vw-32px)] rounded-xl border border-borda bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-150"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Tarefas sobrepostas"
+        className="relative z-50 max-h-[min(82dvh,680px)] w-80 max-w-[calc(100vw-32px)] overflow-hidden rounded-xl border border-borda bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-150"
       >
         <div className="flex items-center justify-between border-b border-borda px-3.5 py-2.5 bg-superficie-50/80 rounded-t-xl">
           <div className="flex items-center gap-2">
@@ -103,7 +90,7 @@ export function MenuTarefasSobrepostas({
           Selecione a tarefa que deseja abrir:
         </p>
 
-        <div className="max-h-72 overflow-y-auto p-2 space-y-1.5 divide-y-0">
+        <div className="max-h-[calc(min(82dvh,680px)-110px)] overflow-y-auto p-2 space-y-1.5 divide-y-0">
           {tarefas.map((tarefa) => {
             const sit = situacaoDaTarefa({
               status: tarefa.status,
@@ -220,5 +207,5 @@ export function MenuTarefasSobrepostas({
         </div>
       </div>
     </div>
-  );
+  ), document.body);
 }

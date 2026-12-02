@@ -28,6 +28,7 @@ export type DetalheLocalizacaoLevantamento = {
     distanciaCabo?: number;
   }>;
   comprimento?: number;
+  distanciaCabo?: number;
   area?: number;
   perimetro?: number;
   quantidade?: number;

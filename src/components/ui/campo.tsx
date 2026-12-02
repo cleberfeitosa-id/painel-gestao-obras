@@ -31,7 +31,7 @@ function rotuloClasses() {
 }
 
 const campoBase =
-  "block w-full rounded-lg border bg-white px-3 py-2 text-sm text-superficie-900 placeholder:text-superficie-400 transition-colors focus:outline-none focus:ring-2 focus:ring-azul-500 focus:border-azul-500";
+  "block min-h-11 w-full rounded-lg border bg-white px-3 py-2 text-sm text-superficie-900 placeholder:text-superficie-400 transition-colors focus:outline-none focus:ring-2 focus:ring-azul-500 focus:border-azul-500";
 
 const campoErro =
   "border-perigo focus:ring-perigo focus:border-perigo";

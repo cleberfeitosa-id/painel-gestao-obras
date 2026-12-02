@@ -441,7 +441,7 @@ export function PlantaLateral({
                     <div
                       key={tarefa.id}
                       className={cn(
-                        "absolute cursor-pointer pointer-events-auto transition-all",
+                        "absolute -translate-x-1/2 -translate-y-1/2 flex h-11 w-11 cursor-pointer items-center justify-center pointer-events-auto transition-all",
                         isDestaque ? "z-40" : "z-30"
                       )}
                       style={{ left: `${pos.esquerda}%`, top: `${pos.topo}%` }}
@@ -454,11 +454,10 @@ export function PlantaLateral({
                     >
                       <div
                         className={cn(
-                          "absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 transition-all shadow-sm",
+                          "absolute left-1/2 top-1/2 flex h-2 w-2 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border shadow-sm",
                           SITUACAO_TAREFA[sit].pino,
-                          isSelecionada ? "ring-4 ring-azul-500 scale-125" : "",
-                          isDestaque && !isSelecionada ? "ring-2 ring-azul-300 scale-110" : "",
-                          "w-4 h-4"
+                          isSelecionada ? "ring-1 ring-azul-500 scale-110" : "",
+                          isDestaque && !isSelecionada ? "ring-1 ring-azul-300 scale-105" : "",
                         )}
                       />
                     </div>
@@ -518,8 +517,8 @@ export function PlantaLateral({
                     <div
                       key={tarefa.id}
                       className={cn(
-                        "absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer pointer-events-auto transition-all",
-                        isDestaque ? "z-40 scale-110" : "z-30"
+                        "absolute -translate-x-1/2 -translate-y-1/2 flex h-11 w-11 cursor-pointer items-center justify-center transition-all",
+                        isDestaque ? "z-40 scale-105" : "z-30"
                       )}
                       style={{ left: `${pos.esquerda}%`, top: `${pos.topo}%` }}
                       onMouseEnter={() => aoDestaque(tarefa.id)}
@@ -531,20 +530,20 @@ export function PlantaLateral({
                     >
                       <div
                         className={cn(
-                          "flex items-center justify-center rounded-full p-1.5 shadow-md ring-2 ring-white transition-all",
-                          isSelecionada ? "ring-4 ring-azul-500 scale-125" : "",
-                          isDestaque && !isSelecionada ? "ring-2 ring-azul-300" : "",
+                          "flex h-11 w-11 items-center justify-center rounded-full transition-all",
+                          isSelecionada ? "ring-1 ring-azul-500 scale-110" : "",
+                          isDestaque && !isSelecionada ? "ring-1 ring-azul-300 scale-105" : "",
                         )}
                       >
                         <span
                           className={cn(
                             "flex items-center justify-center rounded-full",
                             isSelecionada
-                              ? "h-5 w-5 bg-azul-600"
-                              : cn("h-4 w-4 opacity-85", SITUACAO_TAREFA[sit].pino),
+                              ? "h-2.5 w-2.5 bg-azul-600"
+                              : cn("h-1.5 w-1.5 opacity-85", SITUACAO_TAREFA[sit].pino),
                           )}
                         >
-                          <ArrowDownUp className="h-3 w-3 text-white" />
+                          <ArrowDownUp className="h-1.5 w-1.5 text-white" />
                         </span>
                       </div>
                     </div>

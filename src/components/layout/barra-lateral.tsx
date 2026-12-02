@@ -99,7 +99,7 @@ export function BarraLateral({ papel }: BarraLateralProps) {
   ];
 
   const conteudoNavegacao = (
-    <nav className="flex flex-1 flex-col px-2 py-3">
+    <nav id="navigation-links" aria-label="Navegação principal" className="flex flex-1 flex-col px-2 py-3">
       <div className="px-1 pt-1 pb-3 mb-3 border-b border-borda/60">
         <Link
           href="/painel"
@@ -130,9 +130,10 @@ export function BarraLateral({ papel }: BarraLateralProps) {
                     ? "bg-azul-50 text-azul-700"
                     : "text-superficie-600 hover:bg-superficie-100 hover:text-superficie-900",
                 )}
+                aria-current={ativo ? "page" : undefined}
               >
                 <Icone className="h-5 w-5 flex-shrink-0" />
-                <span className="truncate">{item.rotulo}</span>
+                <span className="whitespace-nowrap">{item.rotulo}</span>
               </Link>
             </li>
           );
@@ -152,7 +153,7 @@ export function BarraLateral({ papel }: BarraLateralProps) {
 
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex w-36 flex-col bg-white border-r border-borda transition-transform duration-200 ease-in-out",
+          "fixed inset-y-0 left-0 z-50 flex w-56 flex-col bg-white border-r border-borda transition-transform duration-200 ease-in-out",
           "lg:translate-x-0",
           aberto ? "translate-x-0" : "-translate-x-full",
         )}
@@ -176,6 +177,8 @@ export function BarraLateral({ papel }: BarraLateralProps) {
         onClick={() => setAberto(true)}
         className="fixed top-4 left-4 z-30 rounded-lg bg-white border border-borda p-2 text-superficie-600 shadow-sm hover:bg-superficie-50 lg:hidden"
         aria-label="Abrir menu"
+        aria-controls="navigation-links"
+        aria-expanded={aberto}
         data-menu-trigger
       >
         <svg

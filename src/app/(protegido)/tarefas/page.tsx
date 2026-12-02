@@ -365,7 +365,10 @@ export default async function TarefasPage({
       : undefined,
   };
 
-  const opcoes = await buscarOpcoes();
+  const [opcoes, tarefasConsultadas] = await Promise.all([
+    buscarOpcoes(),
+    buscarTarefas(filtrosBase),
+  ]);
   const plantaSelecionada = params.planta
     ? opcoes.plantas.find((planta) => planta.id === params.planta)
     : undefined;
@@ -384,10 +387,8 @@ export default async function TarefasPage({
     const queryNormalizada = parametrosNormalizados.toString();
     redirect(queryNormalizada ? `/tarefas?${queryNormalizada}` : "/tarefas");
   }
-  const [tarefas, dadosPlanta] = await Promise.all([
-    buscarTarefas(filtros),
-    filtros.planta ? buscarPlantaCompleta(filtros.planta) : Promise.resolve(null),
-  ]);
+  const tarefas = tarefasConsultadas;
+  const dadosPlanta = filtros.planta ? await buscarPlantaCompleta(filtros.planta) : null;
   const { obras, responsaveis, supervisores, executores, plantas, tags, catalogoPrecos, medicoes, podeExcluir } = opcoes;
 
   const temFiltros = Object.values(filtros).some(Boolean);
