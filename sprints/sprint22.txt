@@ -1,0 +1,37 @@
+# Sprint 22 — Base de testes e confiabilidade do produto
+
+- Data: 2026-12-01
+- Versão: 0.1.1
+- Branch: chore/base-testes-e-documentacao
+
+## Entregas
+- Adicionado um comando unitário reproduzível usando Playwright, já presente como dependência de desenvolvimento.
+- Testados com lógica real do repositório os cálculos de orçamento, importação de planilha e fórmulas.
+- Corrigido o parser de fórmulas para aceitar espaços em branco depois de uma expressão válida.
+- Atualizado o README técnico e o guia de implantação; documentados o modelo single-tenant atual e o snapshot local.
+- Arquitetura de organizações e isolamento foi registrada como proposta; aplicação e migration continuam bloqueadas até aprovação e gates de segurança.
+
+## Arquivos registrados
+- `.gitignore`
+- `docs/implantacao.md`
+- `package-lock.json`
+- `package.json`
+- `README.md`
+- `scripts/registro-sprint.d.mts`
+- `scripts/registro-sprint.mjs`
+- `sprints/sprint22.txt`
+- `src/lib/orcamento/formulas.ts`
+- `tests/unit/coordenadas-datas.spec.ts`
+- `tests/unit/formulas.spec.ts`
+- `tests/unit/orcamento.spec.ts`
+- `tests/unit/registrar-sprint.spec.ts`
+
+## Verificações
+- npm run test: 16 testes aprovados
+- npm run lint: aprovado, 8 avisos do lint
+- npx tsc --noEmit: aprovado
+- npm run build: aprovado
+
+## Segurança e limites
+- Arquivos locais já existentes, env files, exports em sprints/ref e dumps de banco não são incluídos no registro ou no incremento de sprint/versionamento.
+- Nunca exporte env ou conteúdo de linhas do banco. Mantenha snapshots do banco fora do Git; relatórios cobrem apenas artefatos de código e documentação listados acima.

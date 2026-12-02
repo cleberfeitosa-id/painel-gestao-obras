@@ -1,133 +1,83 @@
-# Guia de Implantacao — Painel de Gestao de Obras
+# Implantação — Painel de Gestão de Obras
 
-## Arquitetura por Empresa
+## Modelo de aplicação e de dados
 
-Cada empresa/organizacao deve operar com seu **proprio projeto Supabase** isolado.
-Nao existe multi-tenancy real: o isolamento e feito por infraestrutura separada.
+O código atual usa Next.js + Supabase; **não implementa ainda isolamento multi-tenant** em tabelas, actions, RPCs e buckets. Branding configurável não é tenancy nem controle de acesso.
 
-### Componentes por Instalacao
+O responsável informa que hoje o projeto Supabase é compartilhado. Não interpretar isso como suporte a duas empresas independentes: o schema não tem isolamento organizacional e algumas policies são amplas. **Decisão de desenho confirmada:** usar esse modelo de projeto/banco compartilhado com isolamento por organização; identidade pertence a no máximo uma organização, papel e financeiro são scoped por organização, sem papel global implícito. Essa feature ainda não está implementada e exige migration e testes negativos antes de qualquer rollout. Detalhes na nota do cofre `Proposta de arquitetura de organizações e isolamento`.
 
-| Recurso | Escopo | Observacao |
-|---------|--------|------------|
-| Projeto Supabase | 1 por empresa | Database, Auth, Storage, Edge Functions |
-| Bucket `plantas` | Privado | PDFs de plantas tecnicas |
-| Bucket `anexos` | Privado | Fotos, videos, documentos de tarefa |
-| Projeto Vercel | 1 por empresa | Deploy da aplicacao Next.js |
-| Dominio | Proprio | Ex: painel.empresa.com.br |
-| Resend | 1 API key por empresa | Envio de e-mails transacionais |
-| Variaveis de ambiente | Arquivo `.env.local` | Configuracao de branding e integracao |
+**Requisitos confirmados:** identidade única por organização; papéis/financeiro são locais; usuário sem organização não acessa dados. **Arquitetura escolhida:** banco compartilhado com isolamento organizacional; ainda não implementada. **Onboarding atual escolhido:** convite por admin; signup público desabilitado em Auth e formulário público removido (2026-12-01). Isso não implementa isolamento multi-tenant.
 
----
+Isso é **direção de arquitetura, ainda não autorização para adicionar dados da segunda organização à produção**. O banco compartilhado atende ao horizonte inicial, mas a segurança depende de um erro de isolamento não atravessar o tenant: exige migração segura e testes negativos em servidor, Postgres/RLS, RPCs e Storage, restore testado e cutover aprovado. O Supabase Pro não isola dados por `organizacao_id`; validar limites/fatura antes de mudança financeira.
 
-## Variaveis de Ambiente
+## Fonte do schema e migrations
 
-### Obrigatorias
+- `src/lib/supabase/database.types.ts` descreve os tipos versionados da aplicação.
+- `supabase/migrations/` é o histórico versionado pretendido; há dois arquivos com prefixo `0002`. Seus nomes e datas do Git não demonstram em qual ordem/ambiente foram aplicados.
+- **Baseline Supabase de produção, somente leitura (2026-12-01):** o owner confirmou que os privilégios observados são intencionais e devem permanecer. Live: `anon` tem SELECT/INSERT/UPDATE/DELETE/TRUNCATE nas 34 tabelas de `public` (todas com RLS); três policies `PUBLIC USING(true)` permitem acesso/mutação às tabelas de compatibilização; 44 funções são executáveis por `anon`, incluindo `reconstruir_itens_orcamento(...)` `SECURITY DEFINER`; defaults concedem privilégios amplos em `public`. Não alterar estes grants/policies/RPCs, não testar anon em produção. Não há evidência suficiente nos logs consultados para concluir abuso ou ausência de abuso.
+- **Auth e cadastro:** estado antes da contenção: signup estava aberto; Auth atualizado para `disable_signup=true` em 2026-12-01 e lido de volta confirmando o valor. Formulário de signup e Server Action pública foram removidos nesta branch; o app ainda não foi implantado. Convites de admin via `inviteUserByEmail` continuam no código; validar esse fluxo em staging/deploy antes de promovê-lo. Login existente e convite são escopos diferentes de signup público.
+- O trigger live `handle_new_user()` ainda consulta `raw_user_meta_data.papel`. Como o endpoint público de signup foi removido e signup Auth fechado, esse caminho público está cortado; convites legítimos de admin continuam passando papel pela metadata. Reavaliar o trigger/provisionamento somente como etapa separada e após um caminho server-side explícito e testado.
+- Antes de ligar ou migrar uma instalação: consultar `supabase_migrations.schema_migrations`, comparar ao schema efetivo, policies/grants, funções, triggers e Storage. Nunca reordenar/regravar migrations aplicadas. Executar alteração de schema só com ambiente descartável/staging, backup restaurável, ensaio e aprovação.
 
-| Variavel | Descricao | Exemplo |
-|----------|-----------|---------|
-| `NEXT_PUBLIC_SUPABASE_URL` | URL do projeto Supabase | `https://xyz.supabase.co` |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Chave publicavel (ex-anon) | `sb_publishable_xxx` |
-| `SUPABASE_SECRET_KEY` | Chave secreta (servidor) | `sb_secret_xxx` |
-| `NEXT_PUBLIC_APP_URL` | URL publica da aplicacao | `https://painel.empresa.com.br` |
+## Variáveis de ambiente
 
-### Branding
+Obrigatórias no ambiente da aplicação:
 
-| Variavel | Padrao | Descricao |
-|----------|--------|-----------|
-| `NEXT_PUBLIC_NOME_EMPRESA` | Vasconcelos Engenharia | Nome da empresa em UI, e-mails, PDFs |
-| `NEXT_PUBLIC_NOME_APLICACAO` | Painel de Gestao de Obras | Nome da aplicacao em titulos |
-| `NEXT_PUBLIC_LOGO_URL` | (vazio) | URL do logo (HTTPS ou `/logo.png` local) |
-| `NEXT_PUBLIC_COR_PRIMARIA` | `#F48040` | Cor primaria em hex |
-| `NEXT_PUBLIC_COR_DESTAQUE` | `#1d4ed8` | Cor de destaque em hex |
-| `NEXT_PUBLIC_FRASE_TAGLINE` | (vazio) | Tagline institucional opcional |
-| `NEXT_PUBLIC_FAVICON_URL` | (vazio) | URL do favicon personalizado |
+| Variável | Uso |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | URL do projeto configurado no deployment |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Chave pública da aplicação; não substitui policies/grants |
+| `SUPABASE_SECRET_KEY` | Segredo de servidor para operações admin que ignoram RLS; nunca expor ao navegador/logs |
+| `NEXT_PUBLIC_APP_URL` | URL canônica usada em links/callbacks |
 
-### Opcional
+Branding opcional: `NEXT_PUBLIC_NOME_EMPRESA`, `NEXT_PUBLIC_NOME_APLICACAO`, `NEXT_PUBLIC_LOGO_URL`, `NEXT_PUBLIC_COR_PRIMARIA`, `NEXT_PUBLIC_COR_DESTAQUE`, `NEXT_PUBLIC_FRASE_TAGLINE`, `NEXT_PUBLIC_FAVICON_URL`. E-mail: `RESEND_API_KEY` e `RESEND_FROM`.
 
-| Variavel | Descricao |
-|----------|-----------|
-| `RESEND_API_KEY` | Chave API do Resend para envio de e-mails |
-| `RESEND_FROM` | Remetente dos e-mails (ex: `Empresa <notif@dominio.com>`) |
+Não copiar secrets para sprint, README, screenshots ou saída de teste. Usar `.env.local` somente na máquina configurada; não ler/registrar seus valores em ferramentas de análise.
 
----
+## Buckets e operações
 
-## Checklist de Implantacao
+Buckets configurados no histórico de migrations:
 
-### 1. Projeto Supabase
+- `plantas`: privado, arquivos PDF.
+- `anexos`: privado, evidências da tarefa.
+- `orcamentos`: privado, adicionado pelo módulo de orçamento.
 
-- [ ] Criar novo projeto no Supabase Dashboard
-- [ ] Anotar `SUPABASE_URL`, `PUBLISHABLE_KEY` e `SECRET_KEY`
-- [ ] Aplicar migracoes em ordem sequencial (`supabase/migrations/0001_*.sql` ate a mais recente)
-- [ ] Verificar as tabelas, buckets e funções criados pelas migrações, incluindo o módulo de orçamento e o bucket privado `orcamentos`
-- [ ] Configurar Storage: criar buckets `plantas` e `anexos` (privados)
-- [ ] Verificar funcoes SQL `e_gestor()`, `e_admin()` com `SECURITY DEFINER`
+No desenho multi-tenant, organização do perfil, obra e autorização do objeto precisam ser verificados no servidor **antes** de assinar, consultar, mover ou excluir objetos. `createAdminClient()` ignora RLS; uma URL assinada ou chave privilegiada não torna a ação segura. Implementar paths/policies por organização e confirmar `storage.objects` no ambiente que efetivamente serve a aplicação.
 
-### 2. Variaveis de Ambiente
+## Operar o repositório
 
-- [ ] Copiar `.env.example` para `.env.local`
-- [ ] Preencher todas as obrigatorias
-- [ ] Configurar branding: nome, logo, cores, favicon
-- [ ] Validar cores hex (6 ou 8 caracteres, com `#`)
-- [ ] Testar localmente com `npm run dev`
+Requer Node.js compatível com as dependências (para produção, preferir a versão LTS atual, Node 22+), npm, e variáveis de desenvolvimento se o build necessitar Supabase. Instalação local:
 
-### 3. Deploy (Vercel)
+```bash
+npm install
+npm run dev
+```
 
-- [ ] Conectar repositorio ao Vercel
-- [ ] Configurar variaveis de ambiente no painel Vercel
-- [ ] Verificar `NEXT_PUBLIC_APP_URL` com dominio final
-- [ ] Confirmar deploy bem-sucedido
+Gates que devem passar antes da revisão de uma alteração:
 
-### 4. Supabase Auth
+```bash
+npm test
+npm run lint
+npx tsc --noEmit
+npm run build
+```
 
-- [ ] Em Authentication > URL Configuration, definir **Site URL**
-- [ ] Adicionar URL de redirect: `https://seu-dominio.vercel.app/auth/confirmar`
-- [ ] Testar fluxo de login completo
+`npm test` é um piloto determinístico de lógica TypeScript via Playwright runner; não requer browser, credenciais, login ou banco e **não** equivale a cobertura E2E ou teste RLS.
 
-### 5. Pos-Deploy
+Novo registro de sprint/patch, **somente numa branch de trabalho**:
 
-- [ ] Acessar a aplicacao e criar primeiro usuario (sera admin)
-- [ ] Verificar que branding aparece corretamente (logo, nome, cores)
-- [ ] Testar envio de e-mail de notificacao
-- [ ] Verificar RDO e exports de PDF com cores da marca
+```bash
+npm run sprint:registrar
+```
 
----
+O script executa testes, lint, type-check e build; se qualquer gate falhar, ele não cria a sprint nem altera as versões. Quando todos passarem, cria `sprints/sprintN.txt` com os arquivos de código relevantes e incrementa o último segmento de `version` sincronizado em `package.json`/`package-lock.json`. Recusa `main`, preserva o histórico, ignora arquivos já existentes, env files, `sprints/ref/` e dump do banco. Ainda é necessário revisar o manifesto, sprint e versão antes de manter/abrir PR; o script não cria commit, tag, push, release, migração ou deploy.
 
-## Notas Importantes
+## Produção e revisão de segurança
 
-### Isolamento
-
-- Cada empresa tem projeto Supabase, Vercel e dominio **separados**
-- Nao existe compartilhamento de banco ou RLS entre empresas
-- O branding e puramente visual — nao afeta isolamento de dados
-
-### Logo
-
-- Se `NEXT_PUBLIC_LOGO_URL` nao estiver definido e a empresa for a Vasconcelos (padrao), o SVG nativo e exibido
-- Para outras empresas: definir `NEXT_PUBLIC_LOGO_URL` (HTTPS ou caminho em `/public`)
-- Se nao houver logo definido e nao for a Vasconcelos, um fallback textual com a primeira letra e exibido
-- **NUNCA** o logo da Vasconcelos e exibido para outras empresas
-
-### Cores
-
-- `corPrimaria` e `corDestaque` sao validadas como hex no startup
-- Valores invalidos retornam ao padrao Vasconcelos automaticamente
-- As cores afetam: cabecalhos PDF, botoes e-mail, selos, tokens CSS (`--branding-cor-primaria`, `--branding-cor-destaque`)
-- **NAO** afetam: cores de circuitos eletricos, geometria CAD, status de tarefas
-
-### Migracoes
-
-- Executar sempre em ordem numérica, da `0001` até a migração mais recente
-- Cada migracao e idempotente (usa `IF NOT EXISTS` / `ON CONFLICT`)
-- Apos qualquer alteracao de schema, regenerar tipos: `supabase gen types typescript`
-
-### E-mails
-
-- Sem `RESEND_API_KEY`, envios sao registrados em log mas nao disparados
-- O remetente (`RESEND_FROM`) deve ser validado no dominio do Resend
-- E-mails de falha NUNCA interrompem a criacao de tarefas
-
-### PDF / RDO
-
-- Exportacao via engine de print do navegador (sem geracao server-side)
-- Limite do Vercel: corpo da requisicao < 4,5 MB (uploads usam URLs pré-assinadas)
-- Cores de marca sao aplicadas em cabecalhos e selos — nao alteram geometria CAD
+- Confirmar o projecto e branch de deploy, o Supabase link efetivo, environment variables configuradas na Vercel sem exibi-las, Auth URL/redirects e domínio.
+- `npm run build` não substitui lint, unit tests ou validações de authorization.
+- Não usar fixture ou cópia de registros de clientes em testes unitários; escolher dados sintéticos.
+- Para RLS: iniciar por sessão ausente, anon, colaborador sem atribuição, outro papel, objeto/obra não autorizado e qualquer caminho privilegiado/Storage. Staging sem dados operacionais reais; validar retorno negado via fonte e confirmar logs/resultados sem incluir payload.
+- Não executar `supabase db push`, SQL de correção, dump, RLS ou migration multi-tenant sem identificar explicitamente local/remote/projeto, aprovação do responsável, restore testado, compatibilidade e rollback. Comando genérico não é receita segura para projeto com histórico divergente.
+- O owner decidiu manter grants, policies e RPCs observados. Auth signup público foi desligado; a remoção do formulário/Server Action está somente nesta branch e ainda requer deploy. Nenhuma alteração SQL ou deploy do app foi feita. Revisão de logs permanece inconclusiva; não afirmar nem ausência nem confirmação de abuso. Convites administrativos e produção não foram testados por mutação.
+- Push/deploy não está autorizado automaticamente por editar documentação, gerar o registro local ou atualizar versão patch.

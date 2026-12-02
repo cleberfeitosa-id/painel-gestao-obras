@@ -1,0 +1,39 @@
+# Sprint 23 — Testes unitários iniciais e confiabilidade do produto
+
+- Data: 2026-12-01
+- Versão: 0.1.2
+- Branch: chore/base-testes-e-documentacao
+
+## Entregas
+- Adicionado um comando unitário reproduzível usando Playwright, já presente como dependência de desenvolvimento.
+- Testados com lógica real do repositório os cálculos de orçamento, importação de planilha e fórmulas.
+- Corrigido o parser de fórmulas para aceitar espaços em branco depois de uma expressão válida.
+- Atualizados AGENTS.md, README e guia de implantação; registrado o estado atual de segurança do dump remoto e do single-tenant.
+- Direção arquitetural confirmada: banco compartilhado com identidade única por organização e papel scoped; isolamento ainda não implementado e segue bloqueado até gates de segurança e cutover.
+
+## Arquivos registrados
+- `.gitignore`
+- `.vercelignore`
+- `AGENTS.md`
+- `docs/implantacao.md`
+- `package-lock.json`
+- `package.json`
+- `playwright.config.ts`
+- `README.md`
+- `scripts/registro-sprint.d.mts`
+- `scripts/registro-sprint.mjs`
+- `src/lib/orcamento/formulas.ts`
+- `tests/unit/coordenadas-datas.spec.ts`
+- `tests/unit/formulas.spec.ts`
+- `tests/unit/orcamento.spec.ts`
+- `tests/unit/registrar-sprint.spec.ts`
+
+## Verificações
+- npm run test: 17 testes aprovados
+- npm run lint: aprovado, 8 avisos do lint
+- npx tsc --noEmit: aprovado
+- npm run build: aprovado
+
+## Segurança e limites
+- Arquivos locais já existentes, env files, `.vercel/`, qualquer entrada em `sprints/` e snapshots/dumps de banco são excluídos do registro ou incremento de sprint/versionamento.
+- Não exibir secrets nem linhas de dados do banco. Mantenha o dump remoto de produção fora do Git/deploy; manifeste apenas código, documentação, testes e configuração versionáveis.

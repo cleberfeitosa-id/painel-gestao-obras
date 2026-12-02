@@ -1,7 +1,7 @@
 # SRC/APP — ROTAS (NEXT.JS FILE-SYSTEM)
 
 ## OVERVIEW
-Rotas do App Router. `(protegido)/` é o grupo autenticado (painel, obras, plantas, tarefas, calendario, relatorios, usuarios, levantamento); `login`, `cadastro`, `definir-senha`, `auth`, `erro` são públicas. Toda Mutation mora num `acoes.ts` co-locado com a rota.
+Rotas do App Router. `(protegido)/` é o grupo autenticado (painel, obras, plantas, tarefas, calendario, relatorios, usuarios, levantamento); `login`, `cadastro` (mensagem para solicitar convite), `definir-senha`, `auth`, `erro` são públicas. Signup público desativado; novos usuários entram por convite de admin. Toda Mutation mora num `acoes.ts` co-locado com a rota.
 
 ## STRUCTURE
 ```
@@ -34,7 +34,7 @@ src/app/
 ## SERVER ACTIONS (10 arquivos)
 | Arquivo | Actions Principais | Guard |
 |---------|-------------------|-------|
-| `login/acoes.ts` | `entrar`, `cadastrar`, `sair` | — (público) |
+| `login/acoes.ts` | `entrar`, `solicitarRecuperacao`, `sair` | — (público; sem signup) |
 | `definir-senha/acoes.ts` | `definirSenha` | — (público) |
 | `(protegido)/obras/acoes.ts` | `criarObra`, `atualizarObra`, `excluirObra` | `verificarGestor` |
 | `(protegido)/obras/[id]/plantas/acoes.ts` | `assinarUploadPlanta`, `registrarPlanta`, `salvarCalibracao`, `excluirPlanta`, `renovarUrlPlanta` | `verificarGestor` |

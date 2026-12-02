@@ -1,9 +1,8 @@
 # PAINEL DE GESTÃO DE OBRAS — PROJECT KNOWLEDGE BASE
 
-**Generated:** 2026-08-31
-**Commit:** a01cb39
-**Branch:** main
-**Escala:** 199 arquivos · 104 `.ts`/`.tsx` · ~35k linhas · profundidade máx. 8
+**Guia revisado:** 2026-12-01
+**Baseline histórica:** `3eb9e9b`; sempre revalidar branch/status atuais antes de agir.
+**Fonte da verdade:** código/migrations versionados; este guia não é inventário exaustivo nem prova do ambiente Supabase conectado.
 
 ## OVERVIEW
 Painel web p/ gestão de obras da Vasconcelos Engenharia: obras, plantas em PDF com calibragem de escala, tarefas georreferenciadas, levantamento quantitativo (3D/circuitos/descidas), medições com catálogo de preços, calendário e relatório diário (RDO). Next.js 16 (App Router, Server Components/Server Actions) + TypeScript + Tailwind v4 + Supabase (Postgres/RLS/Auth/Storage) + Resend, hospedado na Vercel.
@@ -14,9 +13,10 @@ Painel web p/ gestão de obras da Vasconcelos Engenharia: obras, plantas em PDF 
 ├── src/app/          # rotas (file-system); (protegido)/ = área autenticada; acoes.ts co-locados
 ├── src/components/   # ui/ (primitivos barrel) + layout/ + feature subfolders (plantas, tarefas, levantamento, medicao, etc.)
 ├── src/lib/          # lógica não-UI (supabase/, pdf/, levantamento/, datas.ts, email.ts, armazenamento.ts)
-├── supabase/migrations/  # 16 migrations (schema, enums, RLS, triggers, buckets)
-├── proxy.ts          # renovação de sessão e roteamento auth (Next 16 substituiu middleware.ts)
-└── scripts/          # scripts operacionais pontuais (ex.: reinvitar-convite.mjs)
+├── supabase/migrations/  # arquivos SQL; a sequência inclui prefixo 0002 duplicado
+├── tests/unit/       # Playwright Test runner, lógica pura TypeScript
+├── scripts/          # registro seguro de sprint/patch e tarefas operacionais
+└── proxy.ts          # renovação de sessão e roteamento auth (Next 16 substituiu middleware.ts)
 ```
 
 ## WHERE TO LOOK
@@ -39,8 +39,8 @@ Painel web p/ gestão de obras da Vasconcelos Engenharia: obras, plantas em PDF 
 | Tipos DB gerados | `src/lib/supabase/database.types.ts` |
 
 ## CODE MAP (domínio)
-18 tabelas: `perfis` · `obras` · `plantas` · `planta_calibracoes` · `tarefas` · `tarefa_comentarios` · `tarefa_anexos` · `notificacoes` · `catalogo_precos` · `executores` · `tarefa_aprovacoes` · `lote_rascunhos` · `tags_tarefa` · `tarefa_dependencias` · `tarefa_medicoes` · `medicoes` · `medicao_pagamentos` · `levantamentos`.
-8 enums: `papel_usuario`, `status_obra`, `status_tarefa`, `prioridade_tarefa`, `tipo_localizacao` (nenhuma, ponto, regiao, distancia, circuito, area, descida), `tipo_anexo`, `momento_anexo`, `aprovacao_tarefa`.
+Domínios e número de tabelas variam à medida que migrations avançam. O responsável confirma `supabase/db.sql` como dump `supabase db dump --remote` de PRODUÇÃO: 34 tabelas, 8 enums, RLS nas 34 tabelas, 72 policies, 45 funções e 61 índices. É fotografia estrutural/ACL, não confirmação de ACL live atual, ledger de migrations ou evidência de abuso. Os tipos TypeScript têm os mesmos 34 nomes; isso não prova estado implantado. Nunca versionar/deployar o dump nem usá-lo em fixture.
+8 enums confirmados nos tipos atuais: consultar `src/lib/supabase/database.types.ts`; evitar duplicar valores sujeitos a divergência.
 
 | Fluxo | Cadeia |
 |-------|--------|
@@ -53,7 +53,15 @@ Painel web p/ gestão de obras da Vasconcelos Engenharia: obras, plantas em PDF 
 | **RDO** | `relatorios/[data]` = 4 queries paralelas (concluídas no dia + anexos + comentários → "em andamento" + abertas) + `snapshots.ts` (figuras com pinos) → `botao-imprimir.tsx` (`useReactToPrint`, espera imagens) |
 | **Upload** | action assina URL (`assinarUpload`) → navegador envia bytes direto ao Storage → `registrarAnexo`/`registrarPlanta` grava a linha |
 
-RLS = empresa única: todo autenticado **lê tudo** (`using (true)`); escrita por papel via `e_gestor()`/`e_admin()` (security definer, `search_path=''` p/ evitar recursão). `tarefas` tem exceção: responsável atualiza a própria.
+RLS/policies variam por tabela, operação e role; runtime/schema atuais NÃO implementam isolamento organizacional, apesar do projeto Supabase ser compartilhado. Não cadastrar outra empresa como se estivesse isolada. **Baseline live confirmado read-only em produção (2026-12-01):** `anon` tem privilégios amplos nas 34 tabelas (todas com RLS); três tabelas de compatibilização têm policy PUBLIC `USING(true)`; 44 funções são executáveis por `anon`, incluindo `reconstruir_itens_orcamento(...)` `SECURITY DEFINER`; defaults também concedem privilégios. O owner confirmou que estes grants/policies/RPCs são intencionais e devem permanecer; não alterar nem tratar por si sós como incidente. Signup Auth foi posteriormente desativado (`disable_signup=true`), e signup público saiu da UI/Server Actions; convites administrativos preservados. O trigger ainda lê `raw_user_meta_data.papel`; essa metadata não é fonte segura de autorização, e qualquer correção do trigger exige manter o provisionamento de convites explícito. Logs consultados foram inconclusivos; não afirmar presença nem ausência de abuso. Não chamar/testar anon/RPCs na produção. Detalhes e limites em `docs/triagem-seguranca-supabase-2026-12-01.md` e `docs/implantacao.md`.
+
+## Isolamento organizacional (requisito confirmado; ainda não implementado)
+- Direção arquitetural escolhida: um Supabase/Postgres compartilhado entre organizações com `organizacao_id` e RLS; uma identidade humana pertence a uma única organização e seu papel/permissão financeira vale apenas nela. Banco dedicado por empresa permanece alternativa de contingência; não criar base por usuário. Implementação está pendente.
+- Cada identidade humana (`auth.users`/perfil) pode pertencer a **uma única organização**. Não projetar associação usuário–organização muitos-para-muitos. Identidade sem organização vinculada fica sem acesso aos dados.
+- Papel `admin`/`gestor`/`colaborador` e permissão financeira são escopados à única organização do perfil; não criar papel global implícito de administrador da plataforma. Suporte interno global, se necessário, é requisito separado e fechado explicitamente.
+- Direção de modelagem para avaliar: `organizacoes` e `perfis.organizacao_id` FK única, papel/financeiro no perfil; dados tenant-owned devem validar org pai, inclusive FKs, RPCs, Actions e Storage. A coluna exata e quais tabelas a carregam exigem mapa completo antes de escrever migration.
+- Fluxo de cadastro/onboarding multiempresa ainda não decidido nem implementado. Recomendações e alternativas estão na nota [[Proposta de arquitetura de organizações e isolamento]]; não confiar `user_metadata` para papel/tenant.
+- Nunca aplicar/renumerar migrations já existentes sem conhecer `supabase_migrations.schema_migrations` e testar backup/restore/rollback. Há dois arquivos `0002` distintos.
 
 ## CONVENTIONS
 - **Alias**: imports internos sempre `@/*` → `./src/*` (sem `baseUrl`).
@@ -84,16 +92,18 @@ RLS = empresa única: todo autenticado **lê tudo** (`using (true)`); escrita po
 ## COMMANDS
 ```bash
 npm install
-cp .env.example .env.local   # 6 vars (4 obrigatórias)
 npm run dev                  # servidor local
+npm test                     # testes unitários sem Supabase/browser
+npm run sprint:registrar     # gates + registro sprintN + incremento patch em branch
 npm run build                # produção (roda type-check; NÃO roda lint)
 npm run start                # serve build de produção
 npm run lint                 # eslint (flat config) — passo separado do build
 npx tsc --noEmit             # type-check isolado
 # Regenerar tipos do banco (reaplicar aliases no fim do arquivo depois!):
 supabase gen types typescript --project-id <ref> --schema public > src/lib/supabase/database.types.ts
-# Sem testes; sem CI in-repo (Vercel auto-deploy em push para main)
 ```
+
+`npm run sprint:registrar` recusa a branch `main`; testa, atualiza package.json/package-lock e registra arquivos de código aprovados, mas não commita nem publica. Revisionar sprint/patch gerados antes de PR.
 
 ## NOTES
 - **Env obrigatórias**: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (publishable), `SUPABASE_SECRET_KEY` (só servidor), `NEXT_PUBLIC_APP_URL`; opcionais `RESEND_API_KEY`, `RESEND_FROM`.
@@ -104,10 +114,21 @@ supabase gen types typescript --project-id <ref> --schema public > src/lib/supab
 - **Chaves Supabase**: `publishable`/`secret` são a nomenclatura nova (ex-`anon`/`service_role`).
 - **`proxy.ts`**: convenção do Next 16 que substitui `middleware.ts` (os dois NÃO podem coexistir; `config.matcher` continua igual; runtime edge NÃO é suportado).
 - **Limitações conhecidas**: confirmação de e-mail ativa; plano grátis Supabase limita arquivos a 50 MB; Resend sandbox (100 emails/dia, só owner).
-- Buckets privados: `plantas` (só PDF) e `anexos` (imagens/vídeos/arquivos).
-- Papéis: `admin` (tudo), `gestor` (cria/edita obras, plantas, tarefas, medições, levantamentos), `colaborador` (consulta + atualiza tarefas próprias).
+- Buckets documentados: `plantas`, `anexos` e `orcamentos`; verificar migrations, grants e policies reais por ambiente.
+- Papéis atuais em perfil: `admin`, `gestor`, `colaborador`; `pode_editar_financeiro` é permissão separada. As regras reais variam por Action/RLS. Na arquitetura-alvo todos os papéis são locais à única organização do perfil; não inferir isso do código atual.
 
 ## Sprint 19 — base configurável e orçamento
 - Branding por implantação: `NEXT_PUBLIC_NOME_EMPRESA` e `NEXT_PUBLIC_NOME_APLICACAO` são lidos por `src/lib/configuracao-aplicacao.ts`; o fallback preserva a instalação atual.
 - A migração `0018_modulo_validacao_orcamento.sql` cria o módulo de orçamentos e composições. A planilha é parseada no navegador e o servidor recebe apenas JSON validado.
-- O projeto continua single-tenant nesta etapa. Uma futura clonagem multiempresa exigirá tabela de empresas, `empresa_id` nas entidades e revisão das políticas RLS; não se deve inferir isolamento multi-tenant da configuração de branding.
+- Modelo no runtime atual: sem isolamento organizacional. Direção futura confirmada: banco Supabase compartilhado, com uma organização por perfil/identidade; papel e permissão financeira são somente dessa organização. Não criar memberships M:N nem papel global implícito. Onboarding recomendado: operador confiável cria organização/primeiro admin; esse admin convida membros. Não confiar em `user_metadata` para papel/tenant. Não ativar segunda organização antes de migration, RLS, Actions, RPCs e Storage testados com tenants isolados.
+- CLI Supabase: o responsável confirmou `supabase db dump --remote` contra produção. O dump segue fora do Git/deploy. `supabase db dump` sem `--remote` usa o banco local; o snapshot é estático e não substitui leitura de ACL/Auth/logs live.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+# This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

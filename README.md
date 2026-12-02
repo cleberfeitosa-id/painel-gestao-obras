@@ -44,31 +44,12 @@ O **Painel de Gestão de Obras** foi projetado para digitalizar o fluxo operacio
 
 ## Arquitetura do Sistema
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                          Next.js 16 (App Router)                       │
-│                                                                        │
-│  ┌──────────────────────┐  ┌────────────────────┐  ┌────────────────┐ │
-│  │   Server Components  │  │   Server Actions   │  │    proxy.ts    │ │
-│  │ (Busca e Render SSR) │  │  (Mutação + Zod)   │  │ (Sessão / Auth)│ │
-│  └──────────┬───────────┘  └─────────┬──────────┘  └───────┬────────┘ │
-└─────────────┼────────────────────────┼─────────────────────┼──────────┘
-              │                        │                     │
-              ▼                        ▼                     ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                        Supabase (BaaS) / Postgres 15+                  │
-│                                                                        │
-│  ┌──────────────────────┐  ┌────────────────────┐  ┌────────────────┐ │
-│  │   Postgres + RLS     │  │   Supabase Auth    │  │Storage Buckets │ │
-│  │(18 tabelas / 8 enums)│  │(E-mail/Senha/Token)│  │(plantas/anexos)│ │
-│  └──────────────────────┘  └────────────────────┘  └────────────────┘ │
-└────────────────────────────────────────────────────────────────────────┘
-        │                                 │
-        ▼                                 ▼
-┌──────────────────┐            ┌──────────────────┐
-│  Resend API      │            │ Navegador Client │
-│  (E-mails Trans.)│            │ (PDFjs/Three.js) │
-└──────────────────┘            └──────────────────┘
+```text
+App Next.js 16 / React 19
+├── Server Components ── leitura/SSR ──┐
+├── Server Actions ───── validação ─────┼── Supabase Auth / Postgres / Storage
+├── proxy.ts ─────────── sessão/auth ───┘                │
+└── cliente navegador ── pdfjs/Three.js                 └── Resend (e-mail)
 ```
 
 ### Stack Tecnológica
@@ -78,12 +59,12 @@ O **Painel de Gestão de Obras** foi projetado para digitalizar o fluxo operacio
 | **Framework** | Next.js 16.3 (App Router) | React 19, Server Components por padrão, Server Actions para mutações |
 | **Linguagem** | TypeScript 5 (Strict mode) | Tipagem estática fim a fim derivada do schema do banco |
 | **Estilização** | Tailwind CSS v4 | CSS-first (`globals.css` `@theme inline`), `clsx` + `tailwind-merge` (`cn()`) |
-| **Banco de Dados** | Supabase / PostgreSQL | 18 tabelas relacionais, 8 enums, Triggers, Views e RLS rigoroso |
+| **Banco de Dados** | Supabase / PostgreSQL | Modelo relacional em evolução, migrações SQL, RLS/RPCs |
 | **Autenticação** | Supabase Auth + SSR | Sessão baseada em cookies seguros gerenciada via `proxy.ts` |
-| **Storage** | Supabase Storage | Buckets privados (`plantas`, `anexos`) com URLs pré-assinadas |
+| **Storage** | Supabase Storage | Buckets privados `plantas`, `anexos` e `orcamentos`; uploads assinados |
 | **Manipulação PDF** | `pdfjs-dist` + `react-pdf` + `pdf-lib` | Renderização vetorial no canvas, visualização e geração de pranchas anotadas |
 | **3D / Geometria** | Three.js + `@types/three` | Visualização tridimensional de pavimentos, descidas e circuitos |
-| **Datas & Fusos** | `date-fns` + wrapper local | Manipulação em fuso horário `America/Fortaleza` (UTC-3) |
+| **Datas & Fusos** | `date-fns` + wrapper local | Datas civis seguras para `America/Fortaleza` |
 | **E-mails** | Resend | Envio de notificações e convites com templates transacionais |
 | **Impressão / RDO** | `react-to-print` | Renderização e impressão via engine do navegador |
 
@@ -91,101 +72,34 @@ O **Painel de Gestão de Obras** foi projetado para digitalizar o fluxo operacio
 
 ## Arquitetura do Banco de Dados
 
-O banco de dados é estruturado no PostgreSQL (Supabase) sob o schema `public`, com forte integridade relacional, constraints de validação e controle de concorrência.
+O banco de dados usa PostgreSQL/Supabase sob `public`. O schema e suas policies evoluem em migrations; o banco efetivamente instalado e os tipos locais podem divergir e devem ser reconciliados antes de operar.
 
 ### Enums
 
-| Enum | Valores | Aplicação |
-|---|---|---|
-| `papel_usuario` | `admin`, `gestor`, `colaborador` | Controle de acesso baseado em função (RBAC) |
-| `status_obra` | `planejamento`, `em_andamento`, `pausada`, `concluida` | Ciclo de vida da obra |
-| `status_tarefa` | `pendente`, `em_execucao`, `concluido` | Fluxo de execução de serviços |
-| `prioridade_tarefa` | `baixa`, `media`, `alta`, `urgente` | Classificação de impacto |
-| `tipo_localizacao` | `nenhuma`, `ponto`, `regiao`, `distancia`, `circuito`, `area`, `descida` | Geometria da tarefa no espaço da prancha |
-| `tipo_anexo` | `imagem`, `video`, `arquivo` | Formato do anexo de tarefa |
-| `momento_anexo` | `criacao`, `andamento`, `conclusao` | Estágio da tarefa em que a mídia foi anexada |
-| `aprovacao_tarefa`| `pendente`, `aprovado`, `reprovado` | Workflow de fiscalização e controle de qualidade |
-
----
+Confira a enumeração vigente em `src/lib/supabase/database.types.ts` e suas migrations. Evite duplicar aqui o inventário, que diverge entre versões locais e ambientes implantados.
 
 ### Tabelas e Relacionamentos
 
-```
-                      ┌───────────────┐
-                      │    perfis     │◀────────────────┐
-                      └───────┬───────┘                 │
-                              │ 1                       │
-                              │                         │
-                              ▼ *                       │
-                      ┌───────────────┐                 │
-                      │     obras     │                 │
-                      └───────┬───────┘                 │
-                              │ 1                       │
-          ┌───────────────────┼───────────────────┐     │
-          │ *                 │ *                 │ *   │
-          ▼                   ▼                   ▼     │
-  ┌───────────────┐   ┌───────────────┐   ┌───────────────┐
-  │    plantas    │   │  executores   │   │   medicoes    │
-  └───────┬───────┘   └───────┬───────┘   └───────┬───────┘
-          │ 1                 │ 1                 │ 1
-          ├──────────────┐    │                   │
-          ▼ *            │    │                   ├──────────────────┐
-  ┌───────────────┐      │    │                   │ *                │ *
-  │planta_calib.  │      │    │                   ▼                  ▼
-  └───────────────┘      │    │           ┌───────────────┐  ┌───────────────┐
-                         │    │           │tarefa_medicoes│  │medicao_pagam. │
-                         ▼ *  ▼ *         └───────┬───────┘  └───────────────┘
-                      ┌───────────────┐           │ *
-                      │    tarefas    │◀──────────┘
-                      └───────┬───────┘
-                              │ 1
-     ┌──────────────┬─────────┼──────────────┬──────────────┐
-     │ *            │ *       │ *            │ *            │ *
-     ▼              ▼         ▼              ▼              ▼
-┌──────────┐  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────────┐
-│anexos    │  │comentarios│ │aprovacoes│ │tags      │ │dependencias  │
-└──────────┘  └──────────┘ └──────────┘ └──────────┘ └──────────────┘
-
-Outras Entidades:
-- catalogo_precos (preços unitários por obra/item)
-- levantamentos (dados CAD/quantitativos em JSONB vinculados a obra e planta)
-- lote_rascunhos (armazenamento efêmero para criação de tarefas em lote)
-- notificacoes (registro de disparos de e-mail e alertas)
-```
-
-#### Descrição das Tabelas
-
-1. **`perfis`**: Extensão de `auth.users` contendo nome completo, papel (`admin`, `gestor`, `colaborador`) e data de cadastro.
-2. **`obras`**: Entidade principal de gestão (nome, endereço, status, datas de início/previsão, responsável técnico).
-3. **`plantas`**: Pranchas técnicas em PDF vinculadas a uma obra (arquivo no Storage, total de páginas).
-4. **`planta_calibracoes`**: Calibragem de escala por prancha e página. Armazena `ref_p1`, `ref_p2` (pontos no PDF), distância real em metros e o fator calculado (`fator_escala_ppm`).
-5. **`executores`**: Empreiteiros, terceirizados ou equipes de execução vinculados à obra (nome, especialidade, contato, supervisor responsável).
-6. **`catalogo_precos`**: Itens de serviço com unidade de medida e preço unitário para composição das medições.
-7. **`tarefas`**: Apontamento operacional. Suporta georreferenciamento no PDF (`ponto_x`, `ponto_y`, `regiao`, `tipo_localizacao`), exigência de evidências (`exige_foto`, `exige_video`, `exige_arquivo`), executor, responsável e prazos.
-8. **`tarefa_comentarios`**: Histórico de interações e anotações em cada tarefa.
-9. **`tarefa_anexos`**: Arquivos, fotos e vídeos associados à tarefa, indexados pelo estágio (`momento_anexo`) e geolocalização da captura.
-10. **`tarefa_aprovacoes`**: Histórico do fluxo de aprovação/reprovação (solicitante, avaliador, parecer, data).
-11. **`tarefa_dependencias`**: Relacionamento DAG (Grafo Acíclico Dirigido) para travar o início de tarefas dependentes.
-12. **`tags_tarefa`**: Marcações e categorias transversais aplicadas às tarefas.
-13. **`lote_rascunhos`**: Tabela temporária para transacionar a criação de múltiplos pinos da planta para o formulário de lote sem poluir a URL com parâmetros longos.
-14. **`medicoes`**: Boletins periódicos de medição física e financeira de uma obra.
-15. **`tarefa_medicoes`**: Vínculo entre a medição e as tarefas executadas, registrando quantidade medida e valor acumulado.
-16. **`medicao_pagamentos`**: Registro financeiro de parcelas pagas, datas e comprovantes atrelados à medição.
-17. **`levantamentos`**: Armazena a estrutura completa do levantamento quantitativo (árvore de circuitos, eletrodutos, pontos, áreas poligonais, níveis de piso e descidas 3D) em JSONB estruturado.
-18. **`notificacoes`**: Log operacional de e-mails disparados aos responsáveis por tarefas.
+Os domínios relacionais incluem obras/usuários, plantas, tarefas, levantamentos, medições, orçamento, composições, compras, quadros, compatibilizações e RDO. As FKs específicas ficam em `src/lib/supabase/database.types.ts` e nas migrations. Este é um sumário de domínios, não um diagrama completo de cardinalidades.
 
 ---
 
 ### Segurança e Row Level Security (RLS)
 
-O modelo de segurança adota o conceito de **organização única (single-tenant corporativo)** com RBAC:
+O código atual **ainda não implementa isolamento multi-tenant**: não existe `organizacao_id`/`empresa_id` e os usuários compartilham o escopo que as policies atuais permitem. O responsável informa que o projeto Supabase é compartilhado; não cadastrar uma segunda organização como se ela já estivesse isolada.
 
-- **Políticas de Leitura (`SELECT`)**: Todos os usuários autenticados têm permissão de leitura ampla (`USING (true)`).
-- **Políticas de Escrita (`INSERT`, `UPDATE`, `DELETE`)**:
-  - `admin`: Permissão irrestrita em todas as tabelas e gestão de usuários/papéis.
-  - `gestor`: Cria e edita obras, plantas, calibrações, levantamentos, tarefas, medições e executores.
-  - `colaborador`: Acesso de edição restrito às tarefas atribuídas sob sua responsabilidade direta (atualização de status, envio de anexos e comentários).
-- **Funções SQL `SECURITY DEFINER`**: As validações de perfil (`e_gestor()`, `e_admin()`) utilizam `SET search_path = ''` para prevenir ataques de injeção de schema e recursão infinita em subqueries de RLS.
+**Direção arquitetural confirmada:** identidade única por organização, papel/financeiro local, banco compartilhado com isolamento por organização. O runtime ainda não está multi-tenant. **Onboarding operacional: somente por convite de admin; signup público desabilitado na Auth live** (2026-12-01). Isso não isola tenants nem altera grants/RLS/RPCs existentes.
+
+- Policies variam por tabela, papel e operação. Algumas leituras são compartilhadas; conferir cada policy/grant efetivo antes de afirmar que existe proteção.
+- Perfis `admin`, `gestor`, `colaborador` e uma permissão separada de edição financeira se aplicam junto com validações de supervisor/responsável.
+- `createAdminClient()` usa a secret key e ignora RLS. Executar apenas no servidor após validar papel, objeto e vínculos; o título de administrador na UI não torna seguro um bypass irrestrito.
+- **Grants/RPC/Auth de produção — estado confirmado read-only em 2026-12-01:** `anon` tem privilégios amplos nas 34 tabelas de `public`; três policies `PUBLIC USING(true)` cobrem as tabelas de compatibilização; `reconstruir_itens_orcamento(...)` é executável por `anon` e `SECURITY DEFINER`, sem autorização interna no corpo; defaults também concedem privilégios amplos a `anon`. Estes acessos são intencionais pelo owner e permanecem inalterados; não classificar como incidente nem alterar automaticamente. Não chamar/testar anon/RPCs na produção. Ver `docs/triagem-seguranca-supabase-2026-12-01.md` para alcance e limites da leitura, incluindo logs inconclusivos.
+- **Cadastro público desligado:** Auth `disable_signup=true`; signup público removido da UI/Server Actions nesta branch (deploy pendente). Convites de admin continuam sendo o fluxo operacional, sujeitos ao link de deploy atualizado.
+- O trigger `handle_new_user()` ainda lê `raw_user_meta_data.papel`; metadata não é fonte de autorização. No fluxo público removido, isso deixa de aceitar papel por auto-cadastro. Convites confiáveis de admin enviam papel nesta metadata, então uma mudança no trigger/provisionamento é uma etapa futura explícita, não parte desta contenção mínima.
+- `supabase/db.sql` é um dump estrutural da produção, não backup de dados; `.gitignore` o exclui do Git e `.vercelignore` do pacote Vercel. Manter as duas proteções sincronizadas.
+- **Ação de contenção mínima concluída:** desligado signup público via Auth e removido formulário/Server Action pública; usuários existentes, login e convites administrativos preservados. Nenhuma alteração em grants, policies ou RPCs.
+- Policies do Storage e autorização de URLs assinadas precisam ser conferidas separadamente das policies nas tabelas.
+- No modelo futuro, organização do perfil, objeto da obra e escopo do Storage/RPC têm de ser validados no servidor. `createAdminClient()` ignora RLS: validar o tenant antes de qualquer operação privilegiada. Não criar um banco por usuário.
 
 ---
 
@@ -193,8 +107,9 @@ O modelo de segurança adota o conceito de **organização única (single-tenant
 
 | Bucket | Acesso | Tipos de Arquivo | Finalidade |
 |---|---|---|---|
-| `plantas` | Privado | `application/pdf` | Pranchas técnicas originais de engenharia e arquitetura |
-| `anexos` | Privado | Imagens (`jpg`, `png`, `webp`), Vídeos (`mp4`, `mov`), Documentos (`pdf`, `xlsx`, `docx`) | Evidências de campo, vistorias e comprovantes |
+| `plantas` | Privado | PDFs | Pranchas técnicas originais |
+| `anexos` | Privado | Arquivos de evidência | Fotos, vídeos e anexos de tarefa |
+| `orcamentos` | Privado | Arquivos de orçamento | Bucket introduzido na migration `0020_fundacao_orcamento_sprint20.sql` |
 
 ---
 
@@ -202,7 +117,7 @@ O modelo de segurança adota o conceito de **organização única (single-tenant
 
 ### 1. Autenticação e Gestão de Usuários
 - **Fluxo de Acesso Seguro**: Login com e-mail/senha, recuperação de acesso e primeiro acesso via convite com token seguro.
-- **Primeiro Usuário Administrador**: O primeiro usuário cadastrado na base assume automaticamente o papel de `admin`.
+- **Onboarding multiempresa:** signup público permanece desligado; operar com convite de admin até o fluxo de organização estar implementado. O trigger ainda lê `user_metadata.papel`; não tratar essa metadata como fonte confiável de autorização. Convites atuais dependem dela para provisionar o papel, então endurecer o trigger exige uma substituição server-side testada, fora deste escopo mínimo. Ver nota `Proposta de arquitetura de organizações e isolamento`.
 - **Painel de Usuários**: Administradores podem convidar membros, alterar papéis (`admin`, `gestor`, `colaborador`) e gerenciar status.
 
 ---
@@ -335,7 +250,7 @@ Módulo CAD-like especializado para orçamentação e extração quantitativa di
 │       ├── email.ts                         # Integração Resend
 │       └── utils.ts                         # Utilitários gerais
 ├── supabase/
-│   └── migrations/                          # 16 migrações SQL versionadas
+│   └── migrations/                          # 50 migrations SQL; históricos incluem 0002 duplicado
 ├── proxy.ts                                 # Interceptor de autenticação e sessão
 └── package.json
 ```
@@ -384,13 +299,7 @@ RESEND_FROM="Vasconcelos Engenharia <notificacoes@seudominio.com.br>"
    # Preencha as credenciais no .env.local
    ```
 
-3. **Aplicar migrações no banco de dados**:
-   Caso utilize a CLI do Supabase:
-   ```bash
-   supabase link --project-ref <seu-projeto-id>
-   supabase db push
-   ```
-   *Ou execute os scripts SQL de `supabase/migrations/` em ordem sequencial no SQL Editor do Supabase.*
+3. **Não aplicar migrations de forma automática a um projeto Supabase existente**. O histórico versionado tem dois arquivos `0002` e não foi reconciliado com `supabase_migrations.schema_migrations` do ambiente. Antes de qualquer alteração, confirmar target e sequência de migrations, usar ambiente local isolado, revisar diff do schema e planejar backup/restore e rollback. `supabase db push` e SQL Editor podem modificar dados reais; não são comandos de onboarding neste README.
 
 4. **Executar em modo de desenvolvimento**:
    ```bash
@@ -398,12 +307,15 @@ RESEND_FROM="Vasconcelos Engenharia <notificacoes@seudominio.com.br>"
    ```
    Acesse a aplicação em `http://localhost:3000`.
 
-5. **Verificação de tipos e linting**:
+5. **Gates de qualidade**:
    ```bash
-   npm run lint        # Executa ESLint
-   npx tsc --noEmit    # Type-checking completo
-   npm run build       # Validação do build de produção
+   npm test            # testes unitários; Playwright runner sem browser/Supabase
+   npm run lint        # ESLint
+   npx tsc --noEmit    # type-checking completo
+   npm run build       # build de produção
    ```
+
+   Para gravar o próximo `sprints/sprintN.txt` e incrementar a versão patch depois dos gates, execute `npm run sprint:registrar` **fora de main**. O script não commita, envia nem implanta.
 
 ---
 

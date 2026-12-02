@@ -42,6 +42,10 @@ src/components/
 - **Client vs Server**: componentes interativos marcados com `"use client"`. Primitivos em `ui/` (exceto `modal.tsx`) são server-compatible.
 - **Colisão de nome**: `ui/tabela.tsx` exporta `Cabecalho` (thead) e `layout/cabecalho.tsx` exporta `Cabecalho` (header da app) — importe explicitamente.
 - **UI tokens Tailwind**: usar classes semânticas de `@theme` — `azul-*` (primário), `ambar-*` (destaque), `superficie-*` (neutro), `sucesso/aviso/perigo/info`; `cn()` de `@/lib/utils` p/ merge condicional.
+- **Alvos de toque**: ações principais e campos têm altura mínima de 44 px (`min-h-11`); controles compactos pequenos são exceção deliberada, não padrão.
+- **Navegação**: rótulos não devem ser truncados; indicar rota atual com `aria-current="page"` e dar nome acessível aos landmarks.
+- **Estados visuais**: estados de domínio usam mapas de `@/lib/domain/rotulos.ts`; não misturar cores Tailwind literais com tokens de marca sem decisão de sistema.
+- **Referência visual/UX**: consultar `docs/ui-ux.md` antes de criar ou alterar padrões compartilhados.
 - **Primitivos**: componentes `ui/` recebem props tipadas (`BotaoProps`), estendem `className` via `cn()`, e adicionam-se a um único barrel `ui/index.ts`.
 - **pdfjs**: worker (`pdfjs.ts`) e renderização canvas são client-only — carregar via wrapper `dynamic(..., { ssr: false })`.
 
