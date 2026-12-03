@@ -1,13 +1,16 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Plus } from "lucide-react";
+import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { buscarTodasAsPaginas } from "@/lib/paginacao";
 import { hojeChave, chaveDia, paraData } from "@/lib/datas";
 import { endOfWeek } from "date-fns";
 import {
   Cartao,
   CartaoConteudo,
   Botao,
+  EsqueletoLinha,
 } from "@/components/ui";
 import { FiltrosTarefas } from "@/components/tarefas/filtros-tarefas";
 import { AreaTarefas } from "@/components/tarefas/area-tarefas";
@@ -55,13 +58,16 @@ function escaparBuscaIlike(valor: string): string {
 }
 
 async function buscarTarefas(params: Record<string, string | undefined>) {
-  const TAMANHO_PAGINA_SUPABASE = 1000;
+  const TAMANHO_PAGINA_SUPABASE = 200;
   const supabase = await createClient();
+  const joinTarefaMedicoes = params.medicao === "com_medicao"
+    ? "tarefa_medicoes!inner"
+    : "tarefa_medicoes";
 
   let query = supabase
     .from("tarefas")
     .select(
-      "*, obras(nome), plantas!tarefas_planta_id_fkey(nome), tags_tarefa(id, nome), responsavel:perfis!tarefas_responsavel_id_fkey(id, nome), executor:executores!tarefas_executor_id_fkey(id, nome), supervisor:perfis!tarefas_supervisor_id_fkey(id, nome), tarefa_medicoes(id, catalogo_id, quantidade, catalogo_precos(id, nome, unidade, valor_unitario, medicao_id, medicoes(id, titulo)))",
+      `*, obras(nome), plantas!tarefas_planta_id_fkey(nome), tags_tarefa(id, nome), responsavel:perfis!tarefas_responsavel_id_fkey(id, nome), executor:executores!tarefas_executor_id_fkey(id, nome), supervisor:perfis!tarefas_supervisor_id_fkey(id, nome), ${joinTarefaMedicoes}(id, catalogo_id, quantidade, catalogo_precos(id, nome, unidade, valor_unitario, medicao_id, medicoes(id, titulo)))`,
     );
 
   const busca = params.busca?.trim();
@@ -199,23 +205,24 @@ async function buscarTarefas(params: Record<string, string | undefined>) {
       query = query.order("id", { ascending: true });
   }
 
-  const dados: TarefaRow[] = [];
-  for (let inicio = 0; ; inicio += TAMANHO_PAGINA_SUPABASE) {
-    const { data, error } = await query.range(
-      inicio,
-      inicio + TAMANHO_PAGINA_SUPABASE - 1,
+  let dados: TarefaRow[];
+  try {
+    dados = await buscarTodasAsPaginas<TarefaRow>(
+      TAMANHO_PAGINA_SUPABASE,
+      async (inicio, fim) => {
+        const { data, error } = await query.range(inicio, fim);
+        if (error) {
+          console.error("Erro ao buscar tarefas:", error);
+          throw new Error("Erro ao buscar tarefas", { cause: error });
+        }
+        return (data ?? []) as TarefaRow[];
+      },
     );
-    if (error) {
-      console.error("Erro ao buscar tarefas:", error);
-      return [];
-    }
-
-    dados.push(...((data ?? []) as TarefaRow[]));
-    if ((data?.length ?? 0) < TAMANHO_PAGINA_SUPABASE) break;
+  } catch {
+    return [];
   }
 
   let lista = dados as TarefaComDados[];
-
   if (params.medicao === "com_medicao") {
     lista = lista.filter((t) => (t.tarefa_medicoes?.length ?? 0) > 0);
   } else if (params.medicao === "sem_medicao") {
@@ -328,57 +335,59 @@ function mapearTarefasParaPlanta(tarefas: TarefaComDados[]): TarefaPlanta[] {
   }));
 }
 
+async function TarefasResultados({
+  params,
+  opcoes,
+}: {
+  params: Record<string, string | undefined>;
+  opcoes: Awaited<ReturnType<typeof buscarOpcoes>>;
+}) {
+  const tarefas = await buscarTarefas(params);
+  const dadosPlanta = params.planta ? await buscarPlantaCompleta(params.planta) : null;
+  const tarefasPlanta = dadosPlanta ? mapearTarefasParaPlanta(tarefas) : undefined;
+
+  return (
+    <AreaTarefas
+      tarefas={tarefas}
+      podeExcluir={opcoes.podeExcluir}
+      temFiltros={Object.values(params).some(Boolean)}
+      responsaveis={opcoes.responsaveis}
+      supervisores={opcoes.supervisores}
+      executores={opcoes.executores}
+      tags={opcoes.tags}
+      catalogoPrecos={opcoes.catalogoPrecos}
+      dadosPlanta={dadosPlanta}
+      tarefasPlanta={tarefasPlanta}
+      paginaInicial={params.pagina ? Number(params.pagina) : undefined}
+    />
+  );
+}
+
+function TarefasResultadosFallback() {
+  return (
+    <Cartao>
+      <CartaoConteudo className="space-y-3 p-4">
+        <EsqueletoLinha className="h-8 w-full" />
+        <EsqueletoLinha className="h-8 w-full" />
+        <EsqueletoLinha className="h-8 w-3/4" />
+      </CartaoConteudo>
+    </Cartao>
+  );
+}
+
 export default async function TarefasPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const params = await searchParams;
-
-  const statusValido: StatusTarefa[] = ["pendente", "em_execucao", "concluido"];
-  const prioridadeValida: PrioridadeTarefa[] = ["baixa", "media", "alta", "urgente"];
-
-  const filtrosBase = {
-    busca: params.busca,
-    obra: params.obra,
-    responsavel: params.responsavel,
-    supervisor: params.supervisor,
-    executor: params.executor,
-    status: statusValido.includes(params.status as StatusTarefa)
-      ? params.status
-      : undefined,
-    prioridade: prioridadeValida.includes(params.prioridade as PrioridadeTarefa)
-      ? params.prioridade
-      : undefined,
-    prazo: ["atrasadas", "hoje", "semana", "sem_prazo"].includes(params.prazo ?? "")
-      ? params.prazo
-      : undefined,
-    planta: params.planta,
-    pagina: params.pagina,
-    tag_id: params.tag,
-    localizacao: ["com_local", "sem_local"].includes(params.localizacao ?? "")
-      ? params.localizacao
-      : undefined,
-    medicao: params.medicao,
-    ordenar: ["prazo", "prioridade", "criacao"].includes(params.ordenar ?? "")
-      ? params.ordenar
-      : undefined,
-  };
-
-  const [opcoes, tarefasConsultadas] = await Promise.all([
-    buscarOpcoes(),
-    buscarTarefas(filtrosBase),
-  ]);
+  const opcoes = await buscarOpcoes();
   const plantaSelecionada = params.planta
     ? opcoes.plantas.find((planta) => planta.id === params.planta)
     : undefined;
   const plantaCompativel = Boolean(
     plantaSelecionada && (!params.obra || plantaSelecionada.obra_id === params.obra),
   );
-  const filtros = {
-    ...filtrosBase,
-    planta: plantaCompativel ? params.planta : undefined,
-  };
   if (params.planta && !plantaCompativel) {
     const parametrosNormalizados = new URLSearchParams();
     for (const [chave, valor] of Object.entries(params)) {
@@ -387,13 +396,25 @@ export default async function TarefasPage({
     const queryNormalizada = parametrosNormalizados.toString();
     redirect(queryNormalizada ? `/tarefas?${queryNormalizada}` : "/tarefas");
   }
-  const tarefas = tarefasConsultadas;
-  const dadosPlanta = filtros.planta ? await buscarPlantaCompleta(filtros.planta) : null;
-  const { obras, responsaveis, supervisores, executores, plantas, tags, catalogoPrecos, medicoes, podeExcluir } = opcoes;
 
-  const temFiltros = Object.values(filtros).some(Boolean);
-
-  const tarefasPlanta = dadosPlanta ? mapearTarefasParaPlanta(tarefas) : undefined;
+  const statusValido: StatusTarefa[] = ["pendente", "em_execucao", "concluido"];
+  const prioridadeValida: PrioridadeTarefa[] = ["baixa", "media", "alta", "urgente"];
+  const filtros = {
+    busca: params.busca,
+    obra: params.obra,
+    responsavel: params.responsavel,
+    supervisor: params.supervisor,
+    executor: params.executor,
+    status: statusValido.includes(params.status as StatusTarefa) ? params.status : undefined,
+    prioridade: prioridadeValida.includes(params.prioridade as PrioridadeTarefa) ? params.prioridade : undefined,
+    prazo: ["atrasadas", "hoje", "semana", "sem_prazo"].includes(params.prazo ?? "") ? params.prazo : undefined,
+    planta: plantaCompativel ? params.planta : undefined,
+    pagina: params.pagina,
+    tag_id: params.tag,
+    localizacao: ["com_local", "sem_local"].includes(params.localizacao ?? "") ? params.localizacao : undefined,
+    medicao: params.medicao,
+    ordenar: ["prazo", "prioridade", "criacao"].includes(params.ordenar ?? "") ? params.ordenar : undefined,
+  };
 
   return (
     <div className="space-y-6">
@@ -405,11 +426,9 @@ export default async function TarefasPage({
           </p>
         </div>
         <div className="flex gap-2">
-          {podeExcluir && (
+          {opcoes.podeExcluir && (
             <Link href="/tarefas/tags">
-              <Botao variante="secundario">
-                Gerenciar tags
-              </Botao>
+              <Botao variante="secundario">Gerenciar tags</Botao>
             </Link>
           )}
           <Link href="/tarefas/nova">
@@ -424,30 +443,20 @@ export default async function TarefasPage({
       <Cartao>
         <CartaoConteudo>
           <FiltrosTarefas
-            obras={obras}
-            responsaveis={responsaveis}
-            supervisores={supervisores}
-            executores={executores}
-            plantas={plantas}
-            tags={tags}
-            medicoes={medicoes}
+            obras={opcoes.obras}
+            responsaveis={opcoes.responsaveis}
+            supervisores={opcoes.supervisores}
+            executores={opcoes.executores}
+            plantas={opcoes.plantas}
+            tags={opcoes.tags}
+            medicoes={opcoes.medicoes}
           />
         </CartaoConteudo>
       </Cartao>
 
-      <AreaTarefas
-        tarefas={tarefas}
-        podeExcluir={podeExcluir}
-        temFiltros={temFiltros}
-        responsaveis={responsaveis}
-        supervisores={supervisores}
-        executores={executores}
-        tags={tags}
-        catalogoPrecos={catalogoPrecos}
-        dadosPlanta={dadosPlanta}
-        tarefasPlanta={tarefasPlanta}
-        paginaInicial={filtros.pagina ? Number(filtros.pagina) : undefined}
-      />
+      <Suspense fallback={<TarefasResultadosFallback />}>
+        <TarefasResultados params={filtros} opcoes={opcoes} />
+      </Suspense>
     </div>
   );
 }
