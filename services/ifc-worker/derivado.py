@@ -45,18 +45,34 @@ def consumir(db, worker, raiz):
     return False
 
 
+def relatar(resumo, dados):
+    guids = {e["guid"] for e in dados["elementos"]}
+    faltantes = len(set(resumo["representados"]) - guids)
+    avisos = []
+    if not resumo["niveis"]:
+        avisos.append("SEM_NIVEIS")
+    if not resumo["crs"]:
+        avisos.append("SEM_CRS_PROJETADO")
+    if faltantes:
+        avisos.append("SEM_GEOMETRIA")
+    relatorio = {k: resumo[k] for k in ("schema", "metros", "total", "niveis", "crs")}
+    relatorio.update(geometrias=len(guids), semGeometria=faltantes, avisos=avisos)
+    return ("ready_with_warnings" if avisos else "ready"), relatorio
+
+
 def gerar(db, job, raiz):
     raiz = raiz.resolve()
     linha = db.execute("""
         select r.obra_id,r.modelo_id,r.storage_path,r.checksum_sha256,
-               r.tamanho_bytes,r.relatorio_validacao->>'metros'
+               r.tamanho_bytes,r.relatorio_validacao,r.status
         from public.bim_revisoes r join public.bim_jobs j
           on (r.id,r.modelo_id,r.obra_id)=(j.revisao_id,j.modelo_id,j.obra_id)
-        where j.id=%s and j.tipo='build_fragments' and r.id=%s and r.status='processing'
+        where j.id=%s and j.tipo='build_fragments' and r.id=%s and r.status in ('processing','ready','ready_with_warnings')
     """, (job.id, job.revisao)).fetchone()
     if not linha:
         raise Integridade
-    obra, modelo, caminho, sha, tamanho, escala = linha
+    obra, modelo, caminho, sha, tamanho, resumo, estado = linha
+    escala = resumo.get("metros")
     prefixo = f"{obra}/{modelo}/{job.revisao}"
     if caminho != f"{prefixo}/original.ifc" or not sha or not tamanho or not escala:
         raise Integridade
@@ -73,6 +89,8 @@ def gerar(db, job, raiz):
             select checksum_sha256 from public.bim_artefatos
             where revisao_id=%s and tipo='fragments' and storage_path=%s and status='ready'
         """, (job.revisao, local)).fetchone()
+        if estado != "processing" and (not existente or not destino.exists()):
+            raise Integridade
         if existente and destino.exists():
             if sha256(destino.read_bytes()).hexdigest() != existente[0]:
                 raise Integridade
@@ -89,9 +107,9 @@ def gerar(db, job, raiz):
                 return False
             # Serializa publicacoes da mesma revisao, mesmo com jobs distintos.
             if not db.execute("""
-                select id from public.bim_revisoes where id=%s and status='processing'
+                select id from public.bim_revisoes where id=%s and status=%s
                 and checksum_sha256=%s and storage_path=%s and tamanho_bytes=%s for update
-            """, (job.revisao, sha, caminho, tamanho)).fetchone():
+            """, (job.revisao, estado, sha, caminho, tamanho)).fetchone():
                 raise Integridade
             pronto = db.execute("""
                 select checksum_sha256 from public.bim_artefatos
@@ -99,6 +117,13 @@ def gerar(db, job, raiz):
             """, (job.revisao, local)).fetchone()
             if pronto and pronto[0] != dados["sha256"]:
                 raise Integridade
+            if estado != "processing":
+                if not pronto or not finalizar(db, job, {"caminho": local, "sha256": dados["sha256"]}):
+                    raise Integridade
+                return manifesto
+            if "representados" not in resumo:
+                raise Integridade
+            status, relatorio = relatar(resumo, dados)
             with db.cursor() as cursor:
                 cursor.executemany("""
                     update public.bim_elementos set bbox_min=%s,bbox_max=%s,
@@ -118,6 +143,11 @@ def gerar(db, job, raiz):
                     values(%s,%s,%s,'fragments',%s,%s,%s,%s,%s,%s)
                 """, (obra, modelo, job.revisao, local, dados["bytes"], dados["sha256"],
                       CONVERSOR, HASH, Jsonb(manifesto)))
+            db.execute("""
+                update public.bim_revisoes set status=%s,relatorio_validacao=%s,
+                manifest=%s,processado_em=now() where id=%s and status='processing'
+            """, (status, Jsonb(relatorio), Jsonb({k:v for k,v in manifesto.items()
+                                                  if k != "elementos"}), job.revisao))
             if not finalizar(db, job, {"caminho": local, "sha256": dados["sha256"]}):
                 raise Integridade
         return manifesto

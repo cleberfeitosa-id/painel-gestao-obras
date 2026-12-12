@@ -1,3 +1,4 @@
+import { consultarRevisoes } from "@/features/bim/repositorio-revisoes";
 import { visualizadorAtivo } from "@/features/bim/disponibilidade";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -22,5 +23,19 @@ export default async function ModeloIfc({
     .eq("id", id)
     .single();
   if (!obra) notFound();
-  return <ConsultaLocal obra={obra} escopo={user.id + ":" + obra.id} />;
+  const lista = await consultarRevisoes(obra.id).catch(() => undefined);
+  const revisoes =
+    lista?.map((r) => {
+      const { storage_path, ...dto } = r;
+      void storage_path;
+      return dto;
+    }) ?? [];
+  return (
+    <ConsultaLocal
+      revisoes={revisoes}
+      indisponivel={lista === undefined}
+      obra={obra}
+      escopo={user.id + ":" + obra.id}
+    />
+  );
 }

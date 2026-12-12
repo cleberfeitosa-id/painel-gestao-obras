@@ -1,6 +1,6 @@
 import { IfcAPI } from "web-ifc";
 import { IfcImporter } from "@thatopen/fragments";
-import { lerModelo } from "@/features/bim/quantitativos";
+import { lerModelo, type MetadadosIfc } from "@/features/bim/quantitativos";
 
 self.onmessage = async ({
   data: bytes,
@@ -10,13 +10,19 @@ self.onmessage = async ({
     api.SetWasmPath(self.location.origin + "/ifc-v1/", true);
     await api.Init();
     const modelo = api.OpenModel(bytes);
-    const itens = lerModelo(api, modelo);
+    let meta: MetadadosIfc | undefined;
+    const itens = lerModelo(api, modelo, (v) => {
+      meta = v;
+    });
     api.CloseModel(modelo);
     api.Dispose();
     const conversor = new IfcImporter();
-    conversor.wasm = { path: self.location.origin + "/ifc-v1/", absolute: true };
+    conversor.wasm = {
+      path: self.location.origin + "/ifc-v1/",
+      absolute: true,
+    };
     const dados = new Uint8Array(await conversor.process({ bytes }));
-    self.postMessage({ itens, dados }, { transfer: [dados.buffer] });
+    self.postMessage({ itens, dados, meta }, { transfer: [dados.buffer] });
   } catch {
     self.postMessage({ erro: true });
   }

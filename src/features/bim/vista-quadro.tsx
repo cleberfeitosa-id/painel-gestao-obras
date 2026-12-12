@@ -126,7 +126,7 @@ export function Vista({ m, ls }: { m: Plano; ls: Linha[] }) {
       const meio = saidaGeral + comprimentoBarra / 2;
       const fases = tri ? ["R", "S", "T"] : ["R"];
       const barraX = (f: string) =>
-        centro + (tri ? ("RST".indexOf(f) - 1) * 16 : 0);
+        centro + (tri ? ("RST".indexOf(f) - 1) * (m.tronco.largura + 4) : 0);
       function condutor(
         x: number,
         y: number,
@@ -135,11 +135,19 @@ export function Vista({ m, ls }: { m: Plano; ls: Linha[] }) {
         z: number,
         cor: string,
         w = 5,
+        espessura = w,
       ) {
         const len = Math.hypot(xx - x, yy - y);
         if (!len) return;
-        forma((x + xx) / 2, (y + yy) / 2, z, w, len + 1, w, cor).rotation.z =
-          Math.atan2(xx - x, yy - y);
+        forma(
+          (x + xx) / 2,
+          (y + yy) / 2,
+          z,
+          w,
+          len + 1,
+          espessura,
+          cor,
+        ).rotation.z = Math.atan2(xx - x, yy - y);
       }
       for (const x of [26, W - 26]) {
         forma(x, H / 2, 33, 23, H - 60, 40, "#8195a3");
@@ -202,8 +210,24 @@ export function Vista({ m, ls }: { m: Plano; ls: Linha[] }) {
           condutor(tx, 7, tx, geral.cy - geral.altura / 2, 68, cores[f], 9);
           condutor(tx, saidaGeral, x, saidaGeral + 18, 66, cores[f], 10);
         }
-        forma(x, meio + 9, 59, 12, comprimentoBarra - 18, 6, "#bb7131");
-        forma(x, meio + 9, 64, 11, comprimentoBarra - 20, 4, cores[f]);
+        forma(
+          x,
+          meio + 9,
+          59,
+          m.tronco.largura,
+          comprimentoBarra - 18,
+          m.tronco.espessura,
+          "#bb7131",
+        );
+        forma(
+          x,
+          meio + 9,
+          60 + m.tronco.espessura / 2,
+          m.tronco.largura * 0.92,
+          comprimentoBarra - 20,
+          2,
+          cores[f],
+        );
         texto(
           x,
           saidaGeral + 31,
@@ -215,19 +239,9 @@ export function Vista({ m, ls }: { m: Plano; ls: Linha[] }) {
           f === "R" ? "#122433" : "#ffffff",
         );
       }
-      let mono = 0,
-        multi = 0;
-      const simples = ls.filter((l) => l.fase !== "RST" && l.fase !== "?");
-      const trifasicos = ls.filter((l) => l.fase === "RST");
       for (const p of pecas) {
         const { cx: x, cy: y, largura: w, lado, altura: h } = p;
-        const l = !lado
-          ? undefined
-          : p.polos === 1
-            ? simples[mono++]
-            : p.polos === 3
-              ? trifasicos[multi++]
-              : undefined;
+        const l = p.linha;
         const tinta = l ? cores[l.fase] : undefined;
         if (lado)
           for (let j = 0; j < p.polos; j++) {
@@ -237,7 +251,16 @@ export function Vista({ m, ls }: { m: Plano; ls: Linha[] }) {
             const origem = f ? barraX(f) : centro + lado * 24;
             const entrada = x - (lado * h) / 2;
             const saida = x + (lado * h) / 2;
-            condutor(origem, yy, entrada, yy, 72, cor, 6);
+            condutor(
+              origem,
+              yy,
+              entrada,
+              yy,
+              72,
+              cor,
+              m.derivacao.largura,
+              m.derivacao.espessura,
+            );
             forma(origem, yy, 76, 5, 5, 2, "#b58a5f", true);
             condutor(saida, yy, lado < 0 ? 31 : W - 31, yy, 62, cor, 4);
           }
@@ -258,7 +281,7 @@ export function Vista({ m, ls }: { m: Plano; ls: Linha[] }) {
           100,
           w - 4,
           10,
-          p.dps ? "DPS" : p.dr ? "DR" : p.a ? p.a + "A" : "—",
+          p.dps ? "DPS" : p.dr ? "DR" : p.a ? p.curva + p.a + "A" : "—",
         );
         forma(x, y, 101, w - 6, 15, 5, "#22313d");
         forma(
@@ -304,14 +327,17 @@ export function Vista({ m, ls }: { m: Plano; ls: Linha[] }) {
           centro,
           meio,
           114,
-          60,
+          m.cobertura,
           comprimentoBarra,
           4,
           "#82d5ef",
           false,
           0.22,
         );
-        for (const x of [centro - 29, centro + 29]) {
+        for (const x of [
+          centro - m.cobertura / 2 + 1,
+          centro + m.cobertura / 2 - 1,
+        ]) {
           forma(x, meio, 117, 1.4, comprimentoBarra, 2, "#def8ff");
           for (const y of [saidaGeral + 7, H - 59])
             forma(x, y, 119, 6, 6, 4, "#758b97", true);

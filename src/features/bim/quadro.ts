@@ -1,3 +1,4 @@
+import type { Ajuste, Linha, Protecao } from "@/features/bim/cargas";
 import type { Perfil } from "@/features/bim/eletrica";
 import type { Elemento } from "@/features/bim/quantitativos";
 
@@ -57,11 +58,29 @@ export const campo = (p: Perfil, n: string) =>
 export const corrente = (s: string) =>
   Number(s.match(/(\d+(?:[.,]\d+)?)\s*A\b/i)?.[1].replace(",", ".")) ||
   undefined;
+export function parametros(nome: string, ajuste: Protecao = {}) {
+  const nominal = ajuste.protecao ?? String(corrente(nome) ?? "");
+  const curva =
+    ajuste.curva ?? nome.match(/\bcurva\s*([BCD])\b/i)?.[1].toUpperCase() ?? "";
+  const ruptura =
+    ajuste.ruptura ??
+    nome.match(/([\d.,]+)\s*kA\b/i)?.[1].replace(",", ".") ??
+    "";
+  return {
+    nominal,
+    curva,
+    ruptura,
+    a: Number.isFinite(+nominal) && +nominal > 0 ? +nominal : undefined,
+  };
+}
+
 export function montar(
   q: Perfil,
   n: number,
   propor = true,
   secoes: number[] = [],
+  linhas: Linha[] = [],
+  ajustes: Record<string, Ajuste> = {},
 ) {
   const tri = /3F/i.test(campo(q, "Esquema"));
   const furos = Array.from({ length: n }, (_, i) =>
@@ -146,7 +165,7 @@ export function montar(
       Array.from({ length: Math.min(50, Number(c.valor)) }, () => c.nome),
     );
 
-  const principal = dispositivos.find(
+  let principal = dispositivos.find(
     (d) =>
       !!amp &&
       d.a === amp &&
@@ -163,6 +182,43 @@ export function montar(
   );
   const topo = (d: (typeof dispositivos)[number]) =>
     d === principal || d === retaguarda || d.dr || d.dps;
+  // Identificar as posicoes antes de editar a corrente evita trocar geral e DPS.
+  const idGeral = JSON.stringify([q.e.exp, "quadro", "geral"]);
+  const geralEditado = ajustes[idGeral];
+  const sugerirDisjuntor = (polos: number) => {
+    const d = {
+      nome: "Posição simulada",
+      polos,
+      largura: polos * 25,
+      a: undefined,
+      dps: false,
+      caixa: false,
+      dr: false,
+    };
+    dispositivos.push(d);
+    return d;
+  };
+  if (!principal && geralEditado?.protecao)
+    principal = sugerirDisjuntor(tri ? 3 : 1);
+  if (principal && tri && !/unipolar|bipolar|tetrapolar/i.test(geral)) {
+    principal.polos = 3;
+    if (!principal.caixa) principal.largura = 75;
+  }
+  const livres = dispositivos.filter((d) => !topo(d));
+  const vinculos = new Map<(typeof dispositivos)[number], Linha>();
+  for (const l of linhas) {
+    if (l.fase === "?") continue;
+    const polos = l.fase === "RST" ? 3 : 1;
+    const idx = livres.findIndex((d) => d.polos === polos);
+    const d = idx >= 0 ? livres.splice(idx, 1)[0] : sugerirDisjuntor(polos);
+    vinculos.set(d, l);
+  }
+  const barras = geralEditado?.barras ?? Array<string>(16).fill("");
+  const medida = (i: number, padrao: number) =>
+    Number.isFinite(+barras[i]) && +barras[i] > 0 ? +barras[i] : padrao;
+  const tronco = { largura: medida(2, 12), espessura: medida(3, 6) };
+  const derivacao = { largura: medida(6, 6), espessura: medida(7, 6) };
+  const cobertura = tri ? 3 * tronco.largura + 24 : tronco.largura + 16;
   const laterais = [
     dispositivos.filter((d) => d === retaguarda || d.dps),
     dispositivos.filter((d) => d.dr),
@@ -173,7 +229,7 @@ export function montar(
   );
   const W = Math.ceil(
     Math.max(
-      450,
+      Math.max(450, cobertura + 380),
       2 * (reserva + espaco + 54),
       160 + 2 * n * passo,
       100 + Math.min(6, comandos.length) * 55,
@@ -181,7 +237,7 @@ export function montar(
   );
   const metade = W / 2;
   const alturas = [0, 0];
-  const eixo = 120;
+  const eixo = Math.max(120, cobertura / 2 + 90);
   const inicio = principal?.caixa ? 276 : 246;
   const yGeral = principal?.caixa ? 151 : 131;
   const saidaGeral = yGeral + (principal?.caixa ? 70 : 45);
@@ -204,8 +260,18 @@ export function montar(
           ds.slice(0, ds.indexOf(d)).reduce((s, b) => s + b.largura + 4, 0) +
           d.largura / 2);
     }
+    const linha = vinculos.get(d);
+    const id =
+      d === principal
+        ? idGeral
+        : (linha?.id ?? JSON.stringify([q.e.exp, "posicao", i]));
+    const ajuste = ajustes[id] ?? linha?.a;
     return {
       ...d,
+      ...parametros(d === principal ? geral + " " + d.nome : d.nome, ajuste),
+      id,
+      linha,
+      ajuste,
       i,
       cx,
       cy,
@@ -254,7 +320,13 @@ export function montar(
     propostos,
     dedicado,
     dim,
-    amp,
+    amp: pecas.find((p) => p.principal)?.a,
+    idGeral,
+    barras,
+    tronco,
+    derivacao,
+    cobertura,
+    eixo,
     barra,
     geral,
     extra,

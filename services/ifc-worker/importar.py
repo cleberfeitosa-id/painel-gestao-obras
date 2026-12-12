@@ -28,6 +28,8 @@ def importar(db, job, baixar):
     if dados["sha256"] != sha or dados["bytes"] != tamanho:
         raise ValueError("Integridade invalida")
     total = len(dados["elementos"])
+    resumo = {k: dados[k] for k in ("schema", "metros", "niveis", "crs", "representados")}
+    resumo["total"] = total
     with db.transaction():
         if not renovar(db, job):
             raise RuntimeError("Execucao substituida")
@@ -35,7 +37,7 @@ def importar(db, job, baixar):
              update public.bim_revisoes set status='processing',relatorio_validacao=%s
              where id=%s and status='queued' and storage_path=%s
                and checksum_sha256=%s and tamanho_bytes=%s
-        """, (Jsonb({"schema":dados["schema"],"metros":dados["metros"],"total":total}),
+        """, (Jsonb(resumo),
               job.revisao,caminho,sha,tamanho)).rowcount:
             raise RuntimeError("Revisao alterada")
         with db.cursor() as cursor:

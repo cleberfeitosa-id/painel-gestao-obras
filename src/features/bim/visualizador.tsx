@@ -20,7 +20,9 @@ import {
   ChartNoAxesCombined,
   Scan,
 } from "lucide-react";
-import type { Elemento } from "@/features/bim/quantitativos";
+import { RelatorioImportacao } from "@/features/bim/relatorio-importacao";
+import type { Relatorio } from "@/features/bim/relatorio";
+import type { Elemento, MetadadosIfc } from "@/features/bim/quantitativos";
 import Consulta, { type Cores } from "@/features/bim/consulta";
 import { camadaEletrica, type Camada } from "@/features/bim/camada-eletrica";
 import { navegacao, type Modo } from "@/features/bim/navegacao";
@@ -78,6 +80,7 @@ export default function Visualizador({
     };
     sessao.current.alternar();
   }
+  const [relatorio, relatar] = useState<Relatorio>();
   const quadro = useRef<HTMLDivElement>(null);
   const [estado, mostrar] = useState("Abrindo modelo…");
 
@@ -103,6 +106,7 @@ export default function Visualizador({
       }
       const bytes = new Uint8Array(await arquivo.arrayBuffer());
       signal.throwIfAborted();
+      let meta: MetadadosIfc;
       let dados = bytes;
       let inventario: Elemento[] = [];
       const hash = await crypto.subtle.digest("SHA-256", bytes);
@@ -115,6 +119,7 @@ export default function Visualizador({
         const leitor = new Worker(new URL("./leitor.ts", import.meta.url));
         const pronto = new Promise<{
           itens: Elemento[];
+          meta: MetadadosIfc;
           dados: Uint8Array<ArrayBuffer>;
         }>((resolve, reject) => {
           signal.addEventListener(
@@ -131,6 +136,7 @@ export default function Visualizador({
         });
         leitor.postMessage(bytes, [bytes.buffer]);
         const leitura = await pronto.finally(() => leitor.terminate());
+        meta = leitura.meta;
         dados = leitura.dados;
         inventario = leitura.itens;
       }
@@ -325,6 +331,30 @@ export default function Visualizador({
       motor.setGhostOpacity(0.12);
       const geometria = new Set(await modelo.getItemsIdsWithGeometry());
       signal.throwIfAborted();
+      const visiveis = new Set(
+        elementos
+          .filter((e) => e.id !== undefined && geometria.has(e.id))
+          .map((e) => e.exp),
+      );
+      const semGeometria = meta.representados.filter(
+        (id) => !visiveis.has(id),
+      ).length;
+      const avisos: Relatorio["avisos"] = [];
+      if (!meta.niveis) avisos.push("SEM_NIVEIS");
+      if (!meta.crs) avisos.push("SEM_CRS_PROJETADO");
+      if (!meta.metros) avisos.push("UNIDADE");
+      if (semGeometria) avisos.push("SEM_GEOMETRIA");
+      if (elementos.some((e) => e.colide)) avisos.push("GUID_INVALIDO");
+      relatar({
+        schema: meta.schema,
+        metros: meta.metros,
+        niveis: meta.niveis,
+        crs: meta.crs,
+        total: elementos.length,
+        geometrias: visiveis.size,
+        semGeometria,
+        avisos,
+      });
       let versao = 0;
       let isolada = "";
       let completo = false;
@@ -624,6 +654,15 @@ export default function Visualizador({
         </button>
       ) : (
         <>
+          {pronto && !painel && relatorio && (
+            <details className="previa-importacao vidro">
+              <summary>
+                Relatório IFC · {relatorio.avisos.length}{" "}
+                {relatorio.avisos.length === 1 ? "aviso" : "avisos"}
+              </summary>
+              <RelatorioImportacao dados={relatorio} local />
+            </details>
+          )}
           {!painel && (
             <button
               className="consultar vidro"

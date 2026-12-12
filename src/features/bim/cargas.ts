@@ -6,7 +6,13 @@ export type Distancia = {
   trechos: string[];
   parcial: boolean;
 };
-export type Ajuste = {
+export type Protecao = {
+  protecao?: string;
+  curva?: string;
+  ruptura?: string;
+};
+export type Ajuste = Protecao & {
+  barras?: string[];
   fase?: string;
   cabo?: string;
   secao?: string;
@@ -14,7 +20,6 @@ export type Ajuste = {
   metros?: string;
   u?: string;
   fp?: string;
-  protecao?: string;
   iz?: string;
   revisto?: boolean;
   rota?: Distancia;

@@ -1,4 +1,10 @@
-import { impedancia, tipos, cargas, totais, possiveis } from "@/features/bim/cargas";
+import {
+  impedancia,
+  tipos,
+  cargas,
+  totais,
+  possiveis,
+} from "@/features/bim/cargas";
 import { test, expect } from "@playwright/test";
 import { deficit, vias } from "@/features/bim/rede";
 import { perfil } from "@/features/bim/eletrica";
@@ -188,7 +194,10 @@ test("geral, DR, DPS e retaguarda no topo e terminais mono e tri nas laterais", 
 });
 
 test("impedância por condutor respeita seção, isolação e edição independente", () => {
-  expect(impedancia({ secao: "2.5" })).toMatchObject({ r: "8.884", x: "0.096" });
+  expect(impedancia({ secao: "2.5" })).toMatchObject({
+    r: "8.884",
+    x: "0.096",
+  });
   expect(impedancia({ secao: "10", cabo: tipos[1], x: "0" }).z).toBe(2.369);
   expect(impedancia({ secao: "4", r: "3", x: "4" }).z).toBe(5);
   expect(impedancia({ secao: "4", x: "" }).z).toBeUndefined();
@@ -196,4 +205,52 @@ test("impedância por condutor respeita seção, isolação e edição independe
   for (const secao of ["", "-1", "0", "Infinity", "abc"]) {
     expect(impedancia({ secao }).z).toBeUndefined();
   }
+});
+
+test("ajustes de geral, saídas e barramentos chegam à montagem sem mudar o IFC", () => {
+  const q = {
+    ...tri,
+    protecoes: [
+      "Disjuntor unipolar 10 A",
+      "Disjuntor tripolar 32 A - 6 kA",
+    ].map((nome) => ({
+      nome,
+      conjunto: "Itens_Associados",
+      valor: 1,
+      unidade: "un.",
+    })),
+  };
+  const ps = ["1", "2 - Motor 3F"].map((nome) => ({
+    ...q,
+    circuitos: new Map([[nome, { quadro: q.nome, nome }]]),
+  }));
+  const linhas = cargas(q, ps, {});
+  const m = montar(q, 2, true, [], linhas);
+  const barras = Array<string>(16).fill("");
+  barras.splice(2, 6, "19", "3", "", "", "9", "2");
+  const ajustes = {
+    [m.idGeral]: { protecao: "80", curva: "C", barras },
+    [linhas[0].id]: { protecao: "15" },
+    [linhas[1].id]: { protecao: "63", ruptura: "12", curva: "D" },
+  };
+  const novo = montar(q, 2, true, [], cargas(q, ps, ajustes), ajustes);
+  expect(novo.pecas.find((p) => p.principal)).toMatchObject({
+    polos: 3,
+    a: 80,
+    curva: "C",
+  });
+  expect(novo.pecas.find((p) => p.linha?.nome === "1")?.a).toBe(15);
+  expect(novo.pecas.find((p) => p.id === linhas[1].id)).toMatchObject({
+    polos: 3,
+    a: 63,
+    curva: "D",
+    ruptura: "12",
+    retaguarda: false,
+  });
+  expect(novo.pecas.filter((p) => p.retaguarda)).toHaveLength(1);
+  expect(novo.tronco).toEqual({ largura: 19, espessura: 3 });
+  expect(novo.derivacao).toEqual({ largura: 9, espessura: 2 });
+  expect(m.pecas.find((p) => p.linha?.nome === "1")?.a).toBe(10);
+  expect(m.pecas.find((p) => p.id === linhas[1].id)?.ruptura).toBe("6");
+  expect(q.protecoes[0].nome).toBe("Disjuntor unipolar 10 A");
 });

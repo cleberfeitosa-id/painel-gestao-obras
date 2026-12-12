@@ -960,3 +960,68 @@
 body:has(.inspecao-ifc) {
   overflow: hidden;
 }
+
+.inspecao-ifc .cargas {
+  .disjuntor-avulso,
+  .qd-inputs {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .disjuntor-avulso {
+    background: #eef6f8;
+    padding: 8px 12px;
+    border-radius: 10px;
+    margin-block: 6px;
+  }
+  .qd-inputs label {
+    display: grid;
+    gap: 3px;
+    color: #385769;
+    font-size: 12px;
+  }
+  td .qd-inputs {
+    flex-wrap: nowrap;
+  }
+}
+
+.inspecao-ifc {
+  .inicio-ifc {
+    max-height: calc(100dvh - 136px);
+    overflow: auto;
+  }
+  .inicio-ifc select {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .previa-importacao {
+    position: fixed;
+    left: 16px;
+    top: 78px;
+    z-index: 4;
+    max-width: min(380px, calc(100vw - 32px));
+    padding: 10px 14px;
+    max-height: 55dvh;
+    overflow: auto;
+    font-size: 13px;
+  }
+  .previa-importacao summary {
+    cursor: pointer;
+    font-weight: 650;
+  }
+  .resumo-importacao {
+    text-align: left;
+    padding: 12px;
+    background: #eef6f8;
+    border-radius: 10px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .resumo-importacao p {
+    margin: 5px 0;
+  }
+  .aviso-importacao {
+    color: #854510;
+  }
+}

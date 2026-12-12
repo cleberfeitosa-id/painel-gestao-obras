@@ -56,6 +56,7 @@ def testar(db, raiz):
             pass
     assert db.execute("select count(*) from bim_artefatos").fetchone() == (0,)
     assert len(list(raiz.rglob("*.frag"))) == 1
+    assert db.execute("select status from bim_revisoes where id=%s", (rev,)).fetchone() == ("processing",)
     db.execute("update bim_jobs set lease_expires_at=now()-interval '1 second' where id=%s",
                (perdido.id,))
     inicio = time.monotonic()
@@ -76,6 +77,16 @@ def testar(db, raiz):
         and revisao_id=%s""", (rev,)).fetchone() == (3,)
     for real, alvo in zip(m["bounds"], [[0,-3,-4.15], [4,0,0]], strict=True):
         assert all(abs(a-b)<1e-6 for a,b in zip(real, alvo, strict=True))
+    status, relatorio, manifest = db.execute(
+        "select status,relatorio_validacao,manifest from bim_revisoes where id=%s", (rev,)
+    ).fetchone()
+    assert status == "ready_with_warnings" and relatorio["avisos"] == ["SEM_CRS_PROJETADO"]
+    assert relatorio["niveis"] == 1 and relatorio["geometrias"] == 3
+    assert manifest["sha256"] == m["sha256"]
+    completo = dict(relatorio, crs=True, representados=[e["guid"] for e in m["elementos"]])
+    assert derivado.relatar(completo, m)[0] == "ready"
+    completo["representados"].append("faltante")
+    assert derivado.relatar(dict(completo, niveis=0), m)[1]["avisos"] == ["SEM_NIVEIS", "SEM_GEOMETRIA"]
     fonte.unlink()
     artefato = raiz / m["caminho"]
     assert derivado.executar(artefato)["elementos"] == m["elementos"]
@@ -91,7 +102,7 @@ def testar(db, raiz):
     enfileirar()
     assert consumir() is False
     assert db.execute("select erro_codigo from bim_jobs where status='dead_letter'").fetchall() == [("INTEGRIDADE",)]
-    print("BIM-025 OK")
+    print("BIM-025/026/027 OK")
 
 
 if __name__ == "__main__":

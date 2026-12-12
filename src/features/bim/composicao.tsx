@@ -129,15 +129,15 @@ function Carga({ ps, lado }: { ps: Perfil[]; lado?: Linha }) {
           : "Informe potência, ligação, tensão e FP válidos"}
       </b>
       <p>
-        R e X podem vir de estimativas do quadro. Cenário local com carga concentrada no fim e FP indutivo. Informe R à
-        temperatura de serviço e X por condutor. Confira a ida sugerida pelo
-        percurso antes de usar.
+        R e X podem vir de estimativas do quadro. Cenário local com carga
+        concentrada no fim e FP indutivo. Informe R à temperatura de serviço e X
+        por condutor. Confira a ida sugerida pelo percurso antes de usar.
       </p>
     </details>
   );
 }
-function Barras({ m }: { m: Plano }) {
-  const [d, set] = useState(Array<string>(12).fill(""));
+function Barras({ m, set }: { m: Plano; set: (v: string[]) => void }) {
+  const d = m.barras;
   return (
     <details>
       <summary>Barramentos · conferência de catálogo</summary>
@@ -146,13 +146,23 @@ function Barras({ m }: { m: Plano }) {
         dimensões são referências geométricas editáveis, sem capacidade
         presumida. Reconfirme a capacidade ao trocar de seção.
       </p>
-      {["Fases", "Neutro", "Terra"].map((nome, i) => {
+      {[
+        "Fases · tronco principal",
+        "Fases · derivações aos disjuntores",
+        "Neutro",
+        "Terra",
+      ].map((nome, i) => {
         const valores = d.slice(i * 4, i * 4 + 4).map(Number);
         const limite =
           valores[0] ||
           (!i && !valores[2] && !valores[3] ? m.barra : undefined);
-        const protecoes = m.pecas.flatMap((p) => (p.a ? [p.a] : []));
-        const corrente = i ? valores[1] : Math.max(m.amp || 0, ...protecoes);
+        const protecoes = m.pecas.flatMap((p) => (p.lado && p.a ? [p.a] : []));
+        const corrente =
+          i === 0
+            ? (m.amp ?? 0)
+            : i === 1
+              ? Math.max(0, ...protecoes)
+              : valores[1];
         const [, , largura, espessura] = valores;
         return (
           <section key={nome}>
@@ -160,7 +170,7 @@ function Barras({ m }: { m: Plano }) {
             <div className="qd-inputs">
               {[
                 "Admissível (A)",
-                i ? "Associada (A)" : "",
+                i >= 2 ? "Associada (A)" : "",
                 "Largura (mm)",
                 "Espessura (mm)",
               ].map(
@@ -361,6 +371,8 @@ export function Composicao({
     n,
     propor,
     ls.map((l) => Number(l.a.secao)),
+    ls,
+    revisao,
   );
   const pai = (p: Perfil) =>
     campo(p, "Quadro Alimentador").replace(/\s*\([^)]*\)$/, "");
@@ -379,8 +391,8 @@ export function Composicao({
       </button>
       {alerta && (
         <p className="alerta">
-          Conferir proteção geral de {m.amp} A e barramento de {m.barra} A no
-          IFC.
+          Conferir a proteção geral de {m.amp} A da montagem e o barramento de{" "}
+          {m.barra} A do IFC.
         </p>
       )}
       {circuito && (
@@ -412,7 +424,7 @@ export function Composicao({
           </div>
         </header>
         {tabela ? (
-          <Tabela ls={ls} mudar={mudar} />
+          <Tabela m={m} revisao={revisao} ls={ls} mudar={mudar} />
         ) : (
           <div className="qd-grade">
             {aberto && <Vista m={m} ls={ls} />}
@@ -453,7 +465,23 @@ export function Composicao({
                 {campo(q, "Esquema")} · {campo(q, "Tensão")} ·{" "}
                 {campo(q, "Padrão das proteções")} · {n} circuitos identificados
               </p>
-              <h3>Proteções do IFC</h3>
+              <h3>Proteções na montagem</h3>
+              {m.pecas
+                .filter((p) => !p.dr && !p.dps)
+                .map((p) => (
+                  <p key={p.id}>
+                    {p.principal
+                      ? "Geral"
+                      : p.retaguarda
+                        ? "Proteção DPS"
+                        : (p.linha?.nome ?? "P" + (p.i + 1))}{" "}
+                    · {p.polos}P · {p.a ? p.a + " A" : "Corrente pendente"}{" "}
+                    {p.curva && "· Curva " + p.curva}{" "}
+                    {p.ruptura && "· " + p.ruptura + " kA"}{" "}
+                    {p.nome === "Posição simulada" && "· Simulado"}
+                  </p>
+                ))}
+              <h3>Proteções originais do IFC</h3>
               <p>Geral · {m.geral.trim() || "Sem especificação"}</p>
               {q.protecoes.map((c, i) => (
                 <p key={i}>
@@ -501,10 +529,11 @@ export function Composicao({
                   {propor && (
                     <p>
                       {m.propostos} DPS adicionais para completar três fases e
-                      neutro ·{" "}
+                      neutro · Tripolar ·{" "}
+                      {m.pecas.find((p) => p.retaguarda)?.a ?? "—"} A
                       {m.dedicado
-                        ? "tripolar de 63 A existente, conferir dedicação"
-                        : "1 tripolar de 63 A sugerido"}{" "}
+                        ? " existente, conferir dedicação"
+                        : " sugerido"}{" "}
                       · três ligações de fase e uma de neutro de 4 mm². Conferir
                       retaguarda, seções e compatibilidade com o fabricante.
                       Fora do inventário IFC.
@@ -566,8 +595,8 @@ export function Composicao({
                   cada, {n} posições por barra. Passo mínimo {m.passo} mm.{" "}
                   {m.tri && (
                     <>
-                      Acrílico · 60 × {m.comprimentoBarra} × 4 mm sobre o tronco
-                      central.
+                      Acrílico · {m.cobertura} × {m.comprimentoBarra} × 4 mm
+                      sobre o tronco central.
                     </>
                   )}{" "}
                   Confirmar segregação por DR.
@@ -593,17 +622,27 @@ export function Composicao({
                   </p>
                 ))}
               </details>
-              <Barras m={m} />
+              <p>
+                Tronco · {m.tronco.largura} × {m.tronco.espessura} mm.
+                Derivações · {m.derivacao.largura} × {m.derivacao.espessura} mm.
+                Medidas gráficas até informar o catálogo.
+              </p>
+              <Barras
+                m={m}
+                set={(barras) =>
+                  mudar(m.idGeral, { ...revisao[m.idGeral], barras })
+                }
+              />
               <details>
                 <summary>Premissas e limitações</summary>
                 <p>
                   Medidas em mm. Reserva de 25 por polo, 90 de altura e 4 entre
                   dispositivos. Caixa moldada 110 × 140. Geral, proteção dos
                   DPS, DPS e DRs na fileira superior. Disjuntores de saída
-                  horizontais com eixos a 120 mm do centro. Saídas estimadas até
-                  o eixo de cada canaleta, sem folga. Profundidade de 160 ou 250
-                  com caixa moldada. Arredondamento superior de 50. Hipótese de
-                  orientação pela exportação do Bloco O.
+                  horizontais com eixos a {m.eixo} mm do centro. Saídas
+                  estimadas até o eixo de cada canaleta, sem folga. Profundidade
+                  de 160 ou 250 com caixa moldada. Arredondamento superior de
+                  50. Hipótese de orientação pela exportação do Bloco O.
                 </p>
                 <p>
                   Prévia limitada a 120 unidades por item de proteção e 50 por

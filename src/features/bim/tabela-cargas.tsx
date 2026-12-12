@@ -1,3 +1,5 @@
+import { parametros, type montar } from "@/features/bim/quadro";
+import type { Revisao } from "@/features/bim/cargas";
 import {
   tipos,
   totais,
@@ -7,10 +9,64 @@ import {
 } from "@/features/bim/cargas";
 const fmt = (v: number) =>
   v.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+type Plano = ReturnType<typeof montar>;
+function Disjuntor({
+  nome,
+  base,
+  editar,
+}: {
+  nome: string;
+  base: ReturnType<typeof parametros>;
+  editar: (a: Ajuste) => void;
+}) {
+  return (
+    <div className="qd-inputs">
+      <label>
+        Corrente (A)
+        <input
+          type="number"
+          min="0"
+          step="any"
+          aria-label={"Proteção · " + nome}
+          value={base.nominal}
+          onChange={(e) => editar({ protecao: e.target.value })}
+        />
+      </label>
+      <label>
+        Curva
+        <select
+          aria-label={"Curva · " + nome}
+          value={base.curva}
+          onChange={(e) => editar({ curva: e.target.value })}
+        >
+          <option value="">—</option>
+          {["B", "C", "D"].map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Ruptura (kA)
+        <input
+          type="number"
+          min="0"
+          step="any"
+          aria-label={"Ruptura · " + nome}
+          value={base.ruptura}
+          onChange={(e) => editar({ ruptura: e.target.value })}
+        />
+      </label>
+    </div>
+  );
+}
 export function Tabela({
+  m,
+  revisao,
   ls,
   mudar,
 }: {
+  m: Plano;
+  revisao: Revisao;
   ls: Linha[];
   mudar: (id: string, v: Ajuste) => void;
 }) {
@@ -18,6 +74,40 @@ export function Tabela({
     media = t.reduce((a, b) => a + b, 0) / 3;
   return (
     <section className="cargas">
+      <h3>Geral e proteções sem circuito atribuído</h3>
+      {[
+        m.pecas.find((p) => p.principal),
+        ...m.pecas.filter((p) => !p.principal && !p.linha && !p.dr && !p.dps),
+      ].map((p) => {
+        const id = p?.id ?? m.idGeral;
+        const nome =
+          !p || p.principal
+            ? "Geral"
+            : p.retaguarda
+              ? "Retaguarda DPS"
+              : "P" + (p.i + 1);
+        const a = revisao[id] ?? {};
+        return (
+          <div key={id} className="disjuntor-avulso">
+            <b>
+              {nome} · {p?.polos ?? (m.tri ? 3 : 1)}P
+            </b>
+            <Disjuntor
+              nome={nome}
+              base={p ?? parametros("", a)}
+              editar={(v) => mudar(id, { ...a, ...v })}
+            />
+            <button onClick={() => mudar(id, { barras: a.barras })}>
+              Restaurar
+            </button>
+          </div>
+        );
+      })}
+      <p>
+        Associações sugeridas pela ordem e número de polos. RST usa três polos.
+        Confira com o diagrama. Edições atualizam a montagem nesta sessão e
+        preservam o inventário do IFC.
+      </p>
       <div className="fases">
         {t.map((w, i) => (
           <div key={i}>
@@ -52,7 +142,7 @@ export function Tabela({
                 "V",
                 "FP",
                 "Carga A",
-                "Proteção A",
+                "Disjuntor",
                 "Iz mín.¹ A",
                 "Cabo",
                 "Vias",
@@ -89,12 +179,9 @@ export function Tabela({
                   onChange={(e) => atualizar({ [k]: e.target.value })}
                 />
               );
+              const p = m.pecas.find((p) => p.linha?.id === id);
               const base = l.calc
-                ? String(
-                    Math.ceil(
-                      Math.max(l.calc.i, Number(a.protecao) || 0) * 100,
-                    ) / 100,
-                  )
+                ? String(Math.ceil(Math.max(l.calc.i, p?.a ?? 0) * 100) / 100)
                 : "";
               return (
                 <tr key={id}>
@@ -129,7 +216,21 @@ export function Tabela({
                   <td>{campo("u", "Tensão", l.u, "Par do quadro")}</td>
                   <td>{campo("fp", "FP", l.fp, "Pontos IFC")}</td>
                   <td>{l.calc ? fmt(l.calc.i) : "—"}</td>
-                  <td>{campo("protecao", "Proteção", a.protecao)}</td>
+                  <td>
+                    {p ? (
+                      <>
+                        <small>
+                          {p.polos}P ·{" "}
+                          {p.nome === "Posição simulada"
+                            ? "Simulado"
+                            : "Associação sugerida"}
+                        </small>
+                        <Disjuntor nome={l.nome} base={p} editar={atualizar} />
+                      </>
+                    ) : (
+                      "Defina a fase"
+                    )}
+                  </td>
                   <td>
                     {campo(
                       "iz",
@@ -174,7 +275,12 @@ export function Tabela({
                     )}
                   </td>
                   <td>
-                    {campo("r", "Resistência", l.r, l.r && "Estimativa por seção")}
+                    {campo(
+                      "r",
+                      "Resistência",
+                      l.r,
+                      l.r && "Estimativa por seção",
+                    )}
                     {a.r === undefined && l.r && <small>Estimado</small>}
                   </td>
                   <td>
@@ -182,12 +288,15 @@ export function Tabela({
                     {a.x === undefined && l.x && <small>Estimado</small>}
                   </td>
                   <td>
-                    {l.z === undefined ? "—" : l.z.toLocaleString("pt-BR", {
-                      maximumSignificantDigits: 5,
-                    })}
-                    {l.z !== undefined && (a.r === undefined || a.x === undefined) && (
-                      <small>Estimado</small>
-                    )}
+                    {l.z === undefined
+                      ? "—"
+                      : l.z.toLocaleString("pt-BR", {
+                          maximumSignificantDigits: 5,
+                        })}
+                    {l.z !== undefined &&
+                      (a.r === undefined || a.x === undefined) && (
+                        <small>Estimado</small>
+                      )}
                   </td>
                   <td>
                     {l.calc?.percentual !== undefined
@@ -212,10 +321,11 @@ export function Tabela({
         ¹ Piso indicativo pelo maior valor entre corrente de carga e proteção
         informada. A capacidade real exige verificação de instalação,
         agrupamento, temperatura e catálogo. Para cobre com seção S em mm²,
-        sugerimos R por condutor de 22,21/S (PVC a 70 °C) ou 23,69/S (XLPE a
-        90 °C) e X de 0,096 Ω/km a 60 Hz. |Z| é o módulo por km. Confira os
-        dados do fabricante antes de usar a queda estimada. Para PP, informe R e X. Ao estimar um percurso do quadro, a maior ida disponível
-        aparece aqui. Dados manuais têm prioridade.
+        sugerimos R por condutor de 22,21/S (PVC a 70 °C) ou 23,69/S (XLPE a 90
+        °C) e X de 0,096 Ω/km a 60 Hz. |Z| é o módulo por km. Confira os dados
+        do fabricante antes de usar a queda estimada. Para PP, informe R e X. Ao
+        estimar um percurso do quadro, a maior ida disponível aparece aqui.
+        Dados manuais têm prioridade.
       </p>
       <small>
         Preferências de fase ·{" "}

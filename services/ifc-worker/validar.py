@@ -38,6 +38,9 @@ def inspecionar(origem):
         raise ValueError(f"Violacoes de schema: {len(relatorio.statements)}")
     return dict(sha256=hashlib.sha256(dados).hexdigest(), bytes=len(dados),
                 schema=modelo.schema, metros=calculate_unit_scale(modelo),
+                niveis=len(modelo.by_type("IfcBuildingStorey")),
+                crs=bool(modelo.schema != "IFC2X3" and modelo.by_type("IfcProjectedCRS")),
+                representados=[e.GlobalId for e in modelo.by_type("IfcProduct") if e.Representation],
                 elementos=[dict(guid=e.GlobalId, classe=e.is_a(), nome=e.Name,
                                 propriedades=get_psets(e)) for e in modelo.by_type("IfcProduct")])
 

@@ -139,7 +139,18 @@ export function reunirNiveis(itens: Elemento[]) {
     for (const e of grupo) e.nivel = titulo;
   }
 }
-export function lerModelo(api: IFC.IfcAPI, modelo: number): Elemento[] {
+export type MetadadosIfc = {
+  schema: string;
+  metros: number | null;
+  niveis: number;
+  crs: boolean;
+  representados: number[];
+};
+export function lerModelo(
+  api: IFC.IfcAPI,
+  modelo: number,
+  registrar?: (meta: MetadadosIfc) => void,
+): Elemento[] {
   const cache = new Map<number, Linha>();
   function ler(n: number) {
     if (!cache.has(n)) cache.set(n, api.GetLine(modelo, n) as Linha);
@@ -266,6 +277,17 @@ export function lerModelo(api: IFC.IfcAPI, modelo: number): Elemento[] {
     api.GetAllTypesOfModel(modelo).map((t) => [t.typeID, t.typeName]),
   );
   const metros = escala("LENGTHUNIT", "METRE", 1);
+  registrar?.({
+    schema: api.GetModelSchema(modelo),
+    metros: metros ?? null,
+    niveis: linhas(IFC.IFCBUILDINGSTOREY).length,
+    crs: Array.from(nomes.values()).some(
+      (n) => n.toUpperCase() === "IFCPROJECTEDCRS",
+    ),
+    representados: elementos
+      .filter((l) => l.Representation)
+      .map((l) => l.expressID),
+  });
   // Eixos relativos. A origem final vem da caixa em coordenadas do visualizador.
   function eixos(l: Linha) {
     if (!metros || !l.Representation) return;
