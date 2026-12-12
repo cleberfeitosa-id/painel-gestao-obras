@@ -1,3 +1,8 @@
+import { copyFileSync, mkdirSync } from "node:fs";
+import {
+  PHASE_DEVELOPMENT_SERVER,
+  PHASE_PRODUCTION_BUILD,
+} from "next/constants";
 import type { NextConfig } from "next";
 
 const supabaseHost = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -37,4 +42,16 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default function configurar(phase: string): NextConfig {
+  if (phase === PHASE_PRODUCTION_BUILD || phase === PHASE_DEVELOPMENT_SERVER) {
+    mkdirSync("public/ifc-v1", { recursive: true });
+    for (const nome of ["web-ifc.wasm", "web-ifc-mt.wasm"]) {
+      copyFileSync("node_modules/web-ifc/" + nome, "public/ifc-v1/" + nome);
+    }
+    copyFileSync(
+      "node_modules/@thatopen/fragments/dist/Worker/worker.min.mjs",
+      "public/ifc-v1/worker.min.mjs",
+    );
+  }
+  return nextConfig;
+}

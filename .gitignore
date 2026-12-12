@@ -56,3 +56,6 @@ feature_list.json
 /public/src/
 /public/ELE-1.pdf
 /src/app/qa-planta/
+
+/public/ifc-v1/*.wasm
+/public/ifc-v1/worker.min.mjs

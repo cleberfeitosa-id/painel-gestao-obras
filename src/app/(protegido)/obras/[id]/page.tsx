@@ -1,7 +1,9 @@
+import { visualizadorAtivo } from "@/features/bim/disponibilidade";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   ArrowLeft,
+  Box,
   Pencil,
   Plus,
   MapPin,
@@ -265,6 +267,14 @@ export default async function DetalheObraPage({
                 <Botao variante="primario">
                   <Calculator className="h-4 w-4" />
                   Orçamentos
+                </Botao>
+              </Link>
+            )}
+            {visualizadorAtivo(obra.id) && (
+              <Link href={`/obras/${obra.id}/bim`} prefetch={false}>
+                <Botao variante="contorno">
+                  <Box className="h-4 w-4" />
+                  Modelo IFC
                 </Botao>
               </Link>
             )}
