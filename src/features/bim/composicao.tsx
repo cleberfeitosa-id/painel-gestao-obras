@@ -78,8 +78,8 @@ function Carga({ ps, lado }: { ps: Perfil[]; lado?: Linha }) {
     lado?.u ?? "",
     lado?.fp ?? (fatores.size === 1 && fp > 0 ? String(fp) : ""),
     lado?.metros ?? "",
-    lado?.a.r ?? "",
-    lado?.a.x ?? "",
+    lado?.r ?? "",
+    lado?.x ?? "",
   ]);
   const [fase, ligar] = useState(
     lado?.fase === "RST" ? "3" : lado && lado.fase !== "?" ? "1" : "",
@@ -129,7 +129,7 @@ function Carga({ ps, lado }: { ps: Perfil[]; lado?: Linha }) {
           : "Informe potência, ligação, tensão e FP válidos"}
       </b>
       <p>
-        Cenário local com carga concentrada no fim e FP indutivo. Informe R à
+        R e X podem vir de estimativas do quadro. Cenário local com carga concentrada no fim e FP indutivo. Informe R à
         temperatura de serviço e X por condutor. Confira a ida sugerida pelo
         percurso antes de usar.
       </p>

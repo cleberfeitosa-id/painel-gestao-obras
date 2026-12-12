@@ -59,3 +59,5 @@ feature_list.json
 
 /public/ifc-v1/*.wasm
 /public/ifc-v1/worker.min.mjs
+
+/services/ifc-worker/__pycache__/

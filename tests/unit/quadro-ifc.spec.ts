@@ -1,4 +1,4 @@
-import { cargas, totais, possiveis } from "@/features/bim/cargas";
+import { impedancia, tipos, cargas, totais, possiveis } from "@/features/bim/cargas";
 import { test, expect } from "@playwright/test";
 import { deficit, vias } from "@/features/bim/rede";
 import { perfil } from "@/features/bim/eletrica";
@@ -119,6 +119,11 @@ test("fases seguem ordem natural, aceitam edição e preservam as demais sugest�
   expect(ls.map((l) => l.nome)).toEqual(["1", "2", "3", "10"]);
   expect(ls.map((l) => l.fase)).toEqual(["R", "S", "T", "R"]);
   expect(totais(ls)).toEqual([200, 100, 100]);
+  const [estimada] = cargas(tri, ps, {
+    [ls[0].id]: { secao: "2.5", metros: "30", fp: "0.9" },
+  });
+  expect(estimada.calc?.percentual).toBeGreaterThan(0);
+  expect(estimada.a.r).toBeUndefined();
   const mudadas = cargas(tri, ps, {
     [ls[0].id]: {
       fase: "T",
@@ -180,4 +185,15 @@ test("geral, DR, DPS e retaguarda no topo e terminais mono e tri nas laterais", 
       .filter((p) => p.lado !== 0)
       .every((p) => p.cy - p.largura / 2 > m.saidaGeral),
   ).toBeTruthy();
+});
+
+test("impedância por condutor respeita seção, isolação e edição independente", () => {
+  expect(impedancia({ secao: "2.5" })).toMatchObject({ r: "8.884", x: "0.096" });
+  expect(impedancia({ secao: "10", cabo: tipos[1], x: "0" }).z).toBe(2.369);
+  expect(impedancia({ secao: "4", r: "3", x: "4" }).z).toBe(5);
+  expect(impedancia({ secao: "4", x: "" }).z).toBeUndefined();
+  expect(impedancia({ secao: "4", cabo: tipos[2] }).r).toBe("");
+  for (const secao of ["", "-1", "0", "Infinity", "abc"]) {
+    expect(impedancia({ secao }).z).toBeUndefined();
+  }
 });

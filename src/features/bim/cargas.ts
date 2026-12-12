@@ -34,6 +34,21 @@ export const tipos = [
   "Cobre flexível · XLPE",
   "PP multivias",
 ];
+// Schneider Electric, Electrical Installation Guide, fig. G38 (cobre, 60 Hz).
+export function impedancia(a: Ajuste) {
+  const cabo = a.cabo ?? tipos[0];
+  const secao = Number(a.secao);
+  const rho = cabo === tipos[0] ? 22.21 : cabo === tipos[1] ? 23.69 : undefined;
+  const estimar = rho !== undefined && Number.isFinite(secao) && secao > 0;
+  const r = a.r ?? (estimar ? String(+(rho / secao).toPrecision(6)) : "");
+  const x = a.x ?? (estimar ? "0.096" : "");
+  const z =
+    +r > 0 && x !== "" && +x >= 0 && Number.isFinite(Math.hypot(+r, +x))
+      ? Math.hypot(+r, +x)
+      : undefined;
+  return { cabo, r, x, z };
+}
+
 export const chave = (id: number, c: string) => JSON.stringify([id, c]);
 export function cargas(q: Perfil, ps: Perfil[], rev: Revisao) {
   const grupos = new Map<string, Perfil[]>();
@@ -82,6 +97,7 @@ export function cargas(q: Perfil, ps: Perfil[], rev: Revisao) {
       const u = a.u ?? tensao?.[tri ? 1 : 2]?.replace(",", ".") ?? "";
       const fp = a.fp ?? (fpBase && fpBase <= 1 ? String(fpBase) : "");
       const metros = a.metros ?? (a.rota ? String(+a.rota.m.toFixed(2)) : "");
+      const { cabo, r, x, z } = impedancia(a);
       const calc =
         fase === "?"
           ? undefined
@@ -91,8 +107,8 @@ export function cargas(q: Perfil, ps: Perfil[], rev: Revisao) {
               +fp,
               tri,
               +metros,
-              Number(a.r),
-              a.x ? Number(a.x) : NaN,
+              Number(r),
+              x ? Number(x) : NaN,
             );
       return {
         nome,
@@ -105,7 +121,10 @@ export function cargas(q: Perfil, ps: Perfil[], rev: Revisao) {
         fase,
         metros,
         calc,
-        cabo: a.cabo ?? tipos[0],
+        cabo,
+        r,
+        x,
+        z,
         cor: tri ? "Branco / Preto / Vermelho" : (paleta[fase] ?? "A conferir"),
       };
     });

@@ -60,6 +60,7 @@ export function Tabela({
                 "Ida m",
                 "R Ω/km",
                 "X Ω/km",
+                "|Z| Ω/km",
                 "Queda",
                 "Revisão",
               ].map((c) => (
@@ -172,8 +173,22 @@ export function Tabela({
                       </details>
                     )}
                   </td>
-                  <td>{campo("r", "Resistência", a.r)}</td>
-                  <td>{campo("x", "Reatância", a.x)}</td>
+                  <td>
+                    {campo("r", "Resistência", l.r, l.r && "Estimativa por seção")}
+                    {a.r === undefined && l.r && <small>Estimado</small>}
+                  </td>
+                  <td>
+                    {campo("x", "Reatância", l.x, l.x && "Estimativa a 60 Hz")}
+                    {a.x === undefined && l.x && <small>Estimado</small>}
+                  </td>
+                  <td>
+                    {l.z === undefined ? "—" : l.z.toLocaleString("pt-BR", {
+                      maximumSignificantDigits: 5,
+                    })}
+                    {l.z !== undefined && (a.r === undefined || a.x === undefined) && (
+                      <small>Estimado</small>
+                    )}
+                  </td>
                   <td>
                     {l.calc?.percentual !== undefined
                       ? fmt(l.calc.percentual) + "%"
@@ -196,8 +211,10 @@ export function Tabela({
       <p>
         ¹ Piso indicativo pelo maior valor entre corrente de carga e proteção
         informada. A capacidade real exige verificação de instalação,
-        agrupamento, temperatura e catálogo. Informe R e X do cabo para calcular
-        a queda. Ao estimar um percurso do quadro, a maior ida disponível
+        agrupamento, temperatura e catálogo. Para cobre com seção S em mm²,
+        sugerimos R por condutor de 22,21/S (PVC a 70 °C) ou 23,69/S (XLPE a
+        90 °C) e X de 0,096 Ω/km a 60 Hz. |Z| é o módulo por km. Confira os
+        dados do fabricante antes de usar a queda estimada. Para PP, informe R e X. Ao estimar um percurso do quadro, a maior ida disponível
         aparece aqui. Dados manuais têm prioridade.
       </p>
       <small>
