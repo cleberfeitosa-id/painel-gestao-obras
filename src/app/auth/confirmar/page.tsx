@@ -1,4 +1,5 @@
-import { AlertTriangle, ArrowRight, ShieldCheck } from "lucide-react";
+import { ArrowRight, ShieldCheck } from "lucide-react";
+import { Fragmento } from "./fragmento";
 import { Botao, LogoAplicacao } from "@/components/ui";
 
 const TIPOS_TOKEN = new Set(["signup", "invite", "recovery", "magiclink"]);
@@ -20,7 +21,7 @@ export default async function ConfirmarPage({
   const code = parametros.code ?? "";
   const valido =
     (Boolean(tokenHash) && TIPOS_TOKEN.has(tipo) && !code) ||
-    (Boolean(code) && !tokenHash && !tipo);
+    (Boolean(code) && !tokenHash && (!tipo || TIPOS_TOKEN.has(tipo)));
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-fundo px-6">
@@ -41,7 +42,11 @@ export default async function ConfirmarPage({
                 Clique no botão abaixo para validar seu link e continuar para a
                 definição da senha.
               </p>
-              <form action="/auth/confirmar/validar" method="post" className="mt-6">
+              <form
+                action="/auth/confirmar/validar"
+                method="post"
+                className="mt-6"
+              >
                 <input type="hidden" name="token_hash" value={tokenHash} />
                 <input type="hidden" name="type" value={tipo} />
                 <input type="hidden" name="code" value={code} />
@@ -52,18 +57,7 @@ export default async function ConfirmarPage({
               </form>
             </>
           ) : (
-            <>
-              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-aviso-fundo text-aviso">
-                <AlertTriangle className="h-6 w-6" />
-              </div>
-              <h1 className="text-2xl font-bold text-superficie-900">
-                Link inválido
-              </h1>
-              <p className="mt-3 text-sm leading-relaxed text-superficie-600">
-                Este link não contém os dados necessários para continuar. Solicite
-                um novo link de acesso.
-              </p>
-            </>
+            <Fragmento />
           )}
         </div>
       </div>

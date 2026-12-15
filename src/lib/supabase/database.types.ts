@@ -14,6 +14,22 @@ export type Database = {
   }
   public: {
     Tables: {
+      solicitacoes_acesso: {
+        Row: {
+          id: string
+          nome: string
+          email: string
+          cargo: string | null
+          telefone: string | null
+          criado_em: string
+          atualizado_em: string
+          estado: "pendente" | "enviando" | "aprovada" | "arquivada"
+          decidido_por: string | null
+        }
+        Insert: { nome: string; email: string; cargo?: string; telefone?: string }
+        Update: Partial<Database["public"]["Tables"]["solicitacoes_acesso"]["Row"]>
+        Relationships: [{ foreignKeyName: "solicitacoes_acesso_decidido_por_fkey"; columns: ["decidido_por"]; isOneToOne: false; referencedRelation: "perfis"; referencedColumns: ["id"] }]
+      }
       rdos: {
         Row: { id: string; obra_id: string; data: string; conteudo: Json; criado_por: string | null; criado_em: string; atualizado_em: string; excluido_em: string | null; excluido_por: string | null }
         Insert: { id?: string; obra_id: string; data: string; conteudo?: Json; criado_por?: string | null; criado_em?: string; atualizado_em?: string; excluido_em?: string | null; excluido_por?: string | null }

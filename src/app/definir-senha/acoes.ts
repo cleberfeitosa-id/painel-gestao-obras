@@ -29,6 +29,14 @@ export async function definirSenha(
   }
 
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user || user.id !== formData.get("usuario")) {
+    return {
+      erro: "A sessão mudou. Abra novamente o link recebido por e-mail.",
+    };
+  }
   const { error } = await supabase.auth.updateUser({
     password: resultado.data.senha,
   });
