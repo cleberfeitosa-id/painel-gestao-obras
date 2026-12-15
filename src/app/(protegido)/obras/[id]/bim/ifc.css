@@ -1073,3 +1073,20 @@ body:has(.inspecao-ifc) {
     max-height: 36dvh;
   }
 }
+
+.inspecao-ifc .referencia-ifc {
+  position: absolute;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid white;
+  box-shadow: 0 0 0 2px #12374a;
+  background: #047366;
+  color: #12374a;
+  font-weight: 800;
+  line-height: 11px;
+  text-indent: 18px;
+  text-shadow: 0 0 3px white, 0 0 4px white;
+}
