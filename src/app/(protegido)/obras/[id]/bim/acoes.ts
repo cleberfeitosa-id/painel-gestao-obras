@@ -1,4 +1,13 @@
 "use server";
+import {
+  esquemaPar,
+  esquemaAjuste,
+  listarPares,
+  nomeCompatibilizacao,
+  parDaObra,
+  type ParIfc,
+  type Ajuste,
+} from "@/features/bim/compatibilizacao";
 import { z } from "zod";
 import { consultarRevisoes } from "@/features/bim/repositorio-revisoes";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -64,7 +73,8 @@ export async function listarModelos(obra: string) {
     objetos.push(...data);
     if (data.length < 100) break;
   }
-  return { ...acesso, modelos: modelosCompletos(objetos) };
+  const modelos = modelosCompletos(objetos);
+  return { ...acesso, modelos, pares: listarPares(objetos, modelos) };
 }
 
 export async function prepararModelo(obra: string, modelo: ModeloIfc) {
@@ -92,4 +102,47 @@ export async function abrirModelo(obra: string, modelo: ModeloIfc) {
     .createSignedUrls(caminhos, 300);
   if (error) return null;
   return caminhos.map((c) => data.find((d) => d.path === c)?.signedUrl);
+}
+
+export async function lerCompatibilizacao(obra: string, par: ParIfc) {
+  const p = esquemaPar.parse(par);
+  const lista = await listarModelos(obra);
+  if (!lista || !parDaObra(p, lista.modelos)) throw Error("Par indisponivel");
+  if (
+    !lista.pares.some((item) => item.base === p.base && item.movel === p.movel)
+  )
+    return null;
+  const { data, error } = await createAdminClient()
+    .storage.from(BUCKET)
+    .download(
+      obra + "/" + nomeCompatibilizacao(p),
+      { cacheNonce: crypto.randomUUID() },
+      { cache: "no-store" },
+    );
+  if (error) throw Error("Falha ao carregar ajuste");
+  return esquemaAjuste.parse(JSON.parse(await data.text()));
+}
+
+export async function salvarCompatibilizacao(
+  obra: string,
+  par: ParIfc,
+  ajuste: Ajuste,
+) {
+  const p = esquemaPar.safeParse(par);
+  const a = esquemaAjuste.safeParse(ajuste);
+  if (!p.success || !a.success) return false;
+  const lista = await listarModelos(obra);
+  if (!lista?.podeEnviar || !parDaObra(p.data, lista.modelos)) return false;
+  const { error } = await createAdminClient()
+    .storage.from(BUCKET)
+    .upload(
+      obra + "/" + nomeCompatibilizacao(p.data),
+      Buffer.from(JSON.stringify(a.data)),
+      {
+        contentType: "application/octet-stream",
+        cacheControl: "0",
+        upsert: true,
+      },
+    );
+  return !error;
 }

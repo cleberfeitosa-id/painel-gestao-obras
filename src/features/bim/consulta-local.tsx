@@ -5,9 +5,12 @@ import {
   PARTE_IFC,
   type ModeloIfc,
 } from "@/features/bim/arquivo-ifc";
+import type { Ajuste, ParIfc } from "@/features/bim/compatibilizacao";
 import { formatarTamanho } from "@/lib/utils";
 import {
   abrirModelo,
+  lerCompatibilizacao,
+  salvarCompatibilizacao,
   listarModelos,
   prepararModelo,
   abrirRevisao,
@@ -53,6 +56,8 @@ export default function ConsultaLocal({
   const modelo = modelos[posicao];
 
   const [outro, escolherOutro] = useState("");
+  const [pares, definirPares] = useState(nuvem?.pares ?? []);
+  const [compartilhado, definirAjuste] = useState<Ajuste | null>(null);
   const [par, comparar] = useState<[File, File]>();
   const secundario = modelos.find(
     (m) => m.hash === outro && m.hash !== modelo?.hash,
@@ -80,14 +85,29 @@ export default function ConsultaLocal({
       throw Error();
     return arquivo;
   }
-  async function sobrepor() {
-    if (!modelo || !secundario) return;
+  async function sobrepor(salvo?: ParIfc) {
+    const base = salvo ? modelos.find((m) => m.hash === salvo.base) : modelo;
+    const movel = salvo
+      ? modelos.find((m) => m.hash === salvo.movel)
+      : secundario;
+    if (!base || !movel) return;
     aguardar(true);
     avisar("");
     try {
-      comparar([await baixar(modelo), await baixar(secundario)]);
+      const ajuste = await lerCompatibilizacao(obra.id, {
+        base: base.hash,
+        movel: movel.hash,
+      });
+      if (salvo && !ajuste) throw Error();
+      const arquivos: [File, File] = [await baixar(base), await baixar(movel)];
+      escolher(modelos.indexOf(base));
+      escolherOutro(movel.hash);
+      definirAjuste(ajuste);
+      comparar(arquivos);
     } catch {
-      avisar("Falha ao baixar ou conferir os modelos.");
+      avisar(
+        "Falha ao abrir os modelos ou o ajuste da obra. Atualize a página e tente novamente.",
+      );
     } finally {
       aguardar(false);
       informar("");
@@ -141,6 +161,7 @@ export default function ConsultaLocal({
         const lista = await listarModelos(obra.id);
         if (!lista) throw Error();
         atualizar(lista.modelos);
+        definirPares(lista.pares);
         const i = lista.modelos.findIndex(
           (m) => m.hash === primeiro?.hash && m.nome === primeiro.arquivo.name,
         );
@@ -202,6 +223,24 @@ export default function ConsultaLocal({
       <section className="inspecao-ifc">
         <Comparacao
           par={par}
+          compartilhado={compartilhado}
+          salvar={
+            nuvem?.podeEnviar
+              ? async (ajuste) => {
+                  const item = { base: modelo.hash, movel: secundario.hash };
+                  if (!(await salvarCompatibilizacao(obra.id, item, ajuste)))
+                    return false;
+                  definirAjuste(ajuste);
+                  definirPares((atuais) => [
+                    item,
+                    ...atuais.filter(
+                      (p) => p.base !== item.base || p.movel !== item.movel,
+                    ),
+                  ]);
+                  return true;
+                }
+              : undefined
+          }
           chave={["ifc-comparacao", escopo, modelo.hash, secundario.hash].join(
             ":",
           )}
@@ -298,6 +337,22 @@ export default function ConsultaLocal({
               local.
             </p>
           )}
+          {pares.length > 0 && (
+            <>
+              <strong>Compatibilizações da obra</strong>
+              {pares.map((p) => (
+                <button
+                  className="primario"
+                  key={p.base + p.movel}
+                  disabled={busy}
+                  onClick={() => sobrepor(p)}
+                >
+                  Abrir {modelos.find((m) => m.hash === p.base)?.nome} +{" "}
+                  {modelos.find((m) => m.hash === p.movel)?.nome}
+                </button>
+              ))}
+            </>
+          )}
           {modelo && (
             <>
               <select
@@ -350,7 +405,7 @@ export default function ConsultaLocal({
                     </option>
                   ))}
               </select>
-              <button disabled={busy || !secundario} onClick={sobrepor}>
+              <button disabled={busy || !secundario} onClick={() => sobrepor()}>
                 Sobrepor em planta e 3D
               </button>
             </>

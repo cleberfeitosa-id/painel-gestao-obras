@@ -1,4 +1,5 @@
 "use client";
+import type { Ajuste } from "@/features/bim/compatibilizacao";
 import { linhasCorte } from "@/features/bim/corte-horizontal";
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
@@ -13,19 +14,25 @@ const campos = {
   giro: "Giro (°)",
   corte: "Corte Z (m)",
 };
-type Ajuste = typeof inicial;
+
 const chaves = Object.keys(campos) as (keyof Ajuste)[];
 
 export default function Comparacao({
   par,
   chave,
+  compartilhado,
+  salvar,
   fechar,
 }: {
   par: [File, File];
   chave: string;
+  compartilhado: Ajuste | null;
+  salvar?: (a: Ajuste) => Promise<boolean>;
   fechar: () => void;
 }) {
+  const [gravando, gravar] = useState(false);
   const [ajuste, ajustar] = useState(() => {
+    if (compartilhado) return compartilhado;
     try {
       const salvo = JSON.parse(localStorage.getItem(chave) ?? "null");
       if (salvo && chaves.every((k) => Number.isFinite(salvo[k])))
@@ -204,7 +211,9 @@ export default function Comparacao({
     <>
       <div className="cena" ref={area} />
       <aside className="vidro comparar-ifc">
-        <button onClick={fechar}>← Modelos da obra</button>
+        <button disabled={gravando} onClick={fechar}>
+          ← Modelos da obra
+        </button>
         <strong>Compatibilização visual</strong>
         <small>Base · {par[0].name}</small>
         <small style={{ color: "#a33e09" }}>Laranja · {par[1].name}</small>
@@ -257,7 +266,7 @@ export default function Comparacao({
                 <input
                   type="number"
                   step={k === "giro" ? 1 : 0.05}
-                  disabled={k === "corte" && !cortar}
+                  disabled={gravando || (k === "corte" && !cortar)}
                   value={ajuste[k]}
                   onChange={(e) => {
                     avisar("");
@@ -272,6 +281,7 @@ export default function Comparacao({
             </small>
             <div>
               <button
+                disabled={gravando}
                 onClick={() => {
                   ajustar(inicial);
                   avisar("");
@@ -279,19 +289,46 @@ export default function Comparacao({
               >
                 Zerar
               </button>
-              <button
-                className="primario"
-                onClick={() => {
-                  try {
-                    localStorage.setItem(chave, JSON.stringify(ajuste));
-                    avisar("Ajuste salvo neste navegador.");
-                  } catch {
-                    avisar("Não foi possível salvar.");
-                  }
-                }}
-              >
-                Salvar ajuste
-              </button>
+              {compartilhado && (
+                <button
+                  disabled={gravando}
+                  onClick={() => {
+                    ajustar(compartilhado);
+                    avisar("");
+                  }}
+                >
+                  Restaurar ajuste da obra
+                </button>
+              )}
+              {salvar && (
+                <button
+                  className="primario"
+                  disabled={gravando}
+                  onClick={async () => {
+                    gravar(true);
+                    avisar("");
+                    try {
+                      if (!(await salvar(ajuste))) throw Error();
+                      avisar("Ajuste salvo para a equipe da obra.");
+                    } catch {
+                      avisar(
+                        "Não foi possível salvar na obra. Tente novamente.",
+                      );
+                    } finally {
+                      gravar(false);
+                    }
+                  }}
+                >
+                  {gravando
+                    ? "Salvando…"
+                    : compartilhado
+                      ? "Atualizar ajuste da obra"
+                      : "Salvar ajuste na obra"}
+                </button>
+              )}
+              {!salvar && (
+                <small>As alterações nesta visualização são temporárias.</small>
+              )}
             </div>
             <small role="status">{mensagem}</small>
           </>
