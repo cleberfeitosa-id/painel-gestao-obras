@@ -1025,3 +1025,23 @@ body:has(.inspecao-ifc) {
     color: #854510;
   }
 }
+
+.inspecao-ifc {
+  .barra select {
+    width: 112px;
+    border-radius: 8px;
+    padding: 8px;
+    background: #e1f2ef;
+    color: #075c54;
+    font-weight: 600;
+  }
+  .inicio-ifc {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 640px) {
+    .arquivos:has(select) .voltar b {
+      display: none;
+    }
+  }
+}

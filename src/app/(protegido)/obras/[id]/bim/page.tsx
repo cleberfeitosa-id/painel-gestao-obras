@@ -1,3 +1,4 @@
+import { listarModelos } from "@/app/(protegido)/obras/[id]/bim/acoes";
 import { consultarRevisoes } from "@/features/bim/repositorio-revisoes";
 import { visualizadorAtivo } from "@/features/bim/disponibilidade";
 import { notFound, redirect } from "next/navigation";
@@ -23,7 +24,10 @@ export default async function ModeloIfc({
     .eq("id", id)
     .single();
   if (!obra) notFound();
-  const lista = await consultarRevisoes(obra.id).catch(() => undefined);
+  const [lista, nuvem] = await Promise.all([
+    consultarRevisoes(obra.id).catch(() => undefined),
+    listarModelos(obra.id).catch(() => null),
+  ]);
   const revisoes =
     lista?.map((r) => {
       const { storage_path, ...dto } = r;
@@ -32,6 +36,7 @@ export default async function ModeloIfc({
     }) ?? [];
   return (
     <ConsultaLocal
+      nuvem={nuvem}
       revisoes={revisoes}
       indisponivel={lista === undefined}
       obra={obra}

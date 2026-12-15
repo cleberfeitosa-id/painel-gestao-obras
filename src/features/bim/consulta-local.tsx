@@ -1,11 +1,23 @@
 "use client";
-import { abrirRevisao } from "@/app/(protegido)/obras/[id]/bim/acoes";
+import {
+  erroArquivoIfc,
+  hashIfc,
+  PARTE_IFC,
+  type ModeloIfc,
+} from "@/features/bim/arquivo-ifc";
+import { formatarTamanho } from "@/lib/utils";
+import {
+  abrirModelo,
+  listarModelos,
+  prepararModelo,
+  abrirRevisao,
+} from "@/app/(protegido)/obras/[id]/bim/acoes";
 import { RelatorioImportacao } from "@/features/bim/relatorio-importacao";
 import type { RevisaoObra } from "@/features/bim/relatorio";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useState } from "react";
-import { ArrowLeft, Box, FolderOpen, X } from "lucide-react";
+import { ArrowLeft, Box, CloudUpload, FolderOpen, X } from "lucide-react";
 const Visualizador = dynamic(() => import("@/features/bim/visualizador"), {
   ssr: false,
   loading: () => (
@@ -17,11 +29,13 @@ const Visualizador = dynamic(() => import("@/features/bim/visualizador"), {
 export default function ConsultaLocal({
   obra,
   escopo,
+  nuvem,
   revisoes,
   indisponivel,
 }: {
   obra: { id: string; nome: string };
   escopo: string;
+  nuvem: Awaited<ReturnType<typeof listarModelos>>;
   revisoes: RevisaoObra[];
   indisponivel: boolean;
 }) {
@@ -30,6 +44,102 @@ export default function ConsultaLocal({
   const [indice, selecionar] = useState(0);
   const [busy, aguardar] = useState(false);
   const [erro, avisar] = useState("");
+  const [modelos, atualizar] = useState(nuvem?.modelos ?? []);
+  const [posicao, escolher] = useState(0);
+  const [progresso, informar] = useState("");
+  const modelo = modelos[posicao];
+
+  async function transferir(origem: File[] | ModeloIfc) {
+    aguardar(true);
+    avisar("");
+    try {
+      informar("Verificando modelo…");
+      if (Array.isArray(origem)) {
+        const falhas: string[] = [];
+        let primeiro: { arquivo: File; hash: string } | undefined;
+        for (const [indice, arquivo] of origem.entries()) {
+          const etapa = `Arquivo ${indice + 1} de ${origem.length} · ${arquivo.name}`;
+          informar(etapa);
+          try {
+            const erro = await erroArquivoIfc(arquivo);
+            if (erro || arquivo.name.length > 180) {
+              falhas.push(
+                arquivo.name +
+                  " — " +
+                  (erro ?? "Use um nome de até 180 caracteres."),
+              );
+              continue;
+            }
+            const hash = await hashIfc(await arquivo.arrayBuffer());
+            const urls = await prepararModelo(obra.id, {
+              hash,
+              tamanho: arquivo.size,
+              nome: arquivo.name,
+            });
+            if (!urls) throw Error();
+            for (const [i, url] of urls.entries()) {
+              if (!url) continue;
+              informar(`${etapa} · parte ${i + 1} de ${urls.length}`);
+              const resposta = await fetch(url, {
+                method: "PUT",
+                headers: { "Content-Type": "application/octet-stream" },
+                body: arquivo.slice(i * PARTE_IFC, (i + 1) * PARTE_IFC),
+                credentials: "omit",
+                referrerPolicy: "no-referrer",
+              });
+              if (!resposta.ok) throw Error();
+            }
+            primeiro ??= { arquivo, hash };
+          } catch {
+            falhas.push(arquivo.name + " — selecione novamente para retomar.");
+          }
+        }
+        const lista = await listarModelos(obra.id);
+        if (!lista) throw Error();
+        atualizar(lista.modelos);
+        const i = lista.modelos.findIndex(
+          (m) => m.hash === primeiro?.hash && m.nome === primeiro.arquivo.name,
+        );
+        escolher(Math.max(0, i));
+        if (falhas.length)
+          return avisar("Falhas no envio. " + falhas.join(" "));
+        if (!primeiro || i < 0) throw Error();
+        abrir(primeiro.arquivo);
+      } else {
+        const urls = await abrirModelo(obra.id, origem);
+        if (!urls) throw Error();
+        const partes = [];
+        for (const [i, url] of urls.entries()) {
+          if (!url) throw Error();
+          informar(`Baixando parte ${i + 1} de ${urls.length}…`);
+          const resposta = await fetch(url, {
+            cache: "no-store",
+            credentials: "omit",
+            referrerPolicy: "no-referrer",
+          });
+          if (!resposta.ok) throw Error();
+          partes.push(await resposta.blob());
+        }
+        const arquivo = new File(partes, origem.nome);
+        if (
+          arquivo.size !== origem.tamanho ||
+          (await hashIfc(await arquivo.arrayBuffer())) !== origem.hash
+        )
+          throw Error();
+        abrir(arquivo);
+      }
+      mudar((n) => n + 1);
+    } catch {
+      avisar(
+        Array.isArray(origem)
+          ? "Não foi possível confirmar o envio. Selecione o mesmo IFC para retomar."
+          : "Falha ao baixar ou verificar o IFC. Atualize a página e tente novamente.",
+      );
+    } finally {
+      informar("");
+      aguardar(false);
+    }
+  }
   const rev = revisoes[indice];
   async function carregar(r?: RevisaoObra) {
     aguardar(true);
@@ -47,12 +157,9 @@ export default function ConsultaLocal({
       if (!resposta.ok) throw Error();
       const bytes = await resposta.arrayBuffer();
       if (r) {
-        const hash = await crypto.subtle.digest("SHA-256", bytes);
         if (
           bytes.byteLength !== r.tamanho_bytes ||
-          Array.from(new Uint8Array(hash), (b) =>
-            b.toString(16).padStart(2, "0"),
-          ).join("") !== r.checksum_sha256
+          (await hashIfc(bytes)) !== r.checksum_sha256
         )
           throw Error();
       }
@@ -67,7 +174,7 @@ export default function ConsultaLocal({
     }
   }
   const seletor = (
-    <label className="arquivo primario">
+    <label className="arquivo">
       <FolderOpen />
       Abrir IFC local
       <input
@@ -101,7 +208,32 @@ export default function ConsultaLocal({
           </Link>
           {arquivo && (
             <>
-              {seletor}
+              {modelos.length > 0 ? (
+                <select
+                  aria-label="Trocar IFC da obra"
+                  value=""
+                  onChange={(e) => {
+                    const i = Number(e.target.value);
+                    escolher(i);
+                    abrir(undefined);
+                    void transferir(modelos[i]);
+                  }}
+                >
+                  <option disabled value="">
+                    Trocar IFC
+                  </option>
+                  {modelos.map((m, i) => (
+                    <option key={m.hash + m.nome} value={i}>
+                      {m.nome} · {formatarTamanho(m.tamanho)} ·{" "}
+                      {new Date(m.criado).toLocaleString("pt-BR", {
+                        timeZone: "America/Fortaleza",
+                      })}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                seletor
+              )}
               <button
                 aria-label="Fechar modelo"
                 title="Fechar modelo"
@@ -124,6 +256,65 @@ export default function ConsultaLocal({
             Explore o modelo, consulte quantitativos e revise circuitos e
             quadros elétricos.
           </p>
+          {!nuvem && (
+            <p role="alert">
+              Modelos na nuvem indisponíveis. Você ainda pode abrir um IFC
+              local.
+            </p>
+          )}
+          {modelo && (
+            <>
+              <select
+                aria-label="IFCs salvos na obra"
+                disabled={busy}
+                value={posicao}
+                onChange={(e) => {
+                  escolher(Number(e.target.value));
+                  avisar("");
+                }}
+              >
+                {modelos.map((m, i) => (
+                  <option key={m.hash + m.nome} value={i}>
+                    {m.nome} · {formatarTamanho(m.tamanho)} ·{" "}
+                    {new Date(m.criado).toLocaleString("pt-BR", {
+                      timeZone: "America/Fortaleza",
+                    })}
+                  </option>
+                ))}
+              </select>
+              <button
+                disabled={busy}
+                className="primario"
+                onClick={() => transferir(modelo)}
+              >
+                Abrir IFC da obra
+              </button>
+            </>
+          )}
+          {nuvem?.podeEnviar && (
+            <>
+              <label className={modelo ? "arquivo" : "arquivo primario"}>
+                <CloudUpload /> Salvar IFCs na obra e abrir
+                <input
+                  disabled={busy}
+                  type="file"
+                  multiple
+                  accept=".ifc"
+                  aria-label="Salvar IFCs na obra e abrir"
+                  onChange={(e) => {
+                    const arquivos = Array.from(e.currentTarget.files ?? []);
+                    e.currentTarget.value = "";
+                    if (arquivos.length) void transferir(arquivos);
+                  }}
+                />
+              </label>
+              <small>
+                Selecione um ou mais IFCs. Todos ficarão disponíveis para quem
+                tem acesso à obra. O primeiro será aberto. Arquivos diferentes
+                com o mesmo nome serão mantidos.
+              </small>
+            </>
+          )}
           {indisponivel && <p role="alert">Revisões da obra indisponíveis.</p>}
           {rev && (
             <>
@@ -162,12 +353,13 @@ export default function ConsultaLocal({
               </small>
             </>
           )}
-          {busy && <p role="status">Verificando modelo…</p>}
+          {busy && <p role="status">{progresso || "Verificando modelo…"}</p>}
           {erro && <p role="alert">{erro}</p>}
           {seletor}
           <small>
-            O IFC local de até 128 MiB fica no dispositivo. Consultas salvas
-            ficam neste navegador. Estimativas exigem conferência em projeto.
+            Limite de 500 MiB por IFC. Abrir localmente não envia o arquivo.
+            Consultas salvas ficam neste navegador. Estimativas exigem
+            conferência em projeto.
           </small>
           <a href="/ifc-v1/avisos.txt" target="_blank" rel="noreferrer">
             Licenças do visualizador

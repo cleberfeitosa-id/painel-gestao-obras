@@ -1,5 +1,6 @@
 "use client";
 
+import { erroArquivoIfc } from "@/features/bim/arquivo-ifc";
 import { useEffect, useRef, useState } from "react";
 import {
   LodMode,
@@ -91,17 +92,9 @@ export default function Visualizador({
     let limpar = () => {};
 
     async function abrir() {
-      if (!/\.ifc$/i.test(arquivo.name) || arquivo.size > 128 * 1024 ** 2) {
-        mostrar("Escolha um arquivo .ifc de até 128 MiB.");
-        return;
-      }
-      const cabecalho = await arquivo.slice(0, 13).text();
-      const fim = await arquivo.slice(-1024).text();
-      if (
-        cabecalho !== "ISO-10303-21;" ||
-        !fim.trimEnd().endsWith("END-ISO-10303-21;")
-      ) {
-        mostrar("Arquivo IFC incompleto ou inválido.");
+      const erro = await erroArquivoIfc(arquivo);
+      if (erro) {
+        mostrar(erro);
         return;
       }
       const bytes = new Uint8Array(await arquivo.arrayBuffer());
