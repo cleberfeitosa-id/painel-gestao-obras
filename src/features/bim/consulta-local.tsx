@@ -18,6 +18,9 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { ArrowLeft, Box, CloudUpload, FolderOpen, X } from "lucide-react";
+const Comparacao = dynamic(() => import("@/features/bim/comparacao"), {
+  ssr: false,
+});
 const Visualizador = dynamic(() => import("@/features/bim/visualizador"), {
   ssr: false,
   loading: () => (
@@ -49,6 +52,47 @@ export default function ConsultaLocal({
   const [progresso, informar] = useState("");
   const modelo = modelos[posicao];
 
+  const [outro, escolherOutro] = useState("");
+  const [par, comparar] = useState<[File, File]>();
+  const secundario = modelos.find(
+    (m) => m.hash === outro && m.hash !== modelo?.hash,
+  );
+  async function baixar(origem: ModeloIfc) {
+    const urls = await abrirModelo(obra.id, origem);
+    if (!urls) throw Error();
+    const partes = [];
+    for (const [i, url] of urls.entries()) {
+      if (!url) throw Error();
+      informar(`${origem.nome} · parte ${i + 1} de ${urls.length}…`);
+      const resposta = await fetch(url, {
+        cache: "no-store",
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+      });
+      if (!resposta.ok) throw Error();
+      partes.push(await resposta.blob());
+    }
+    const arquivo = new File(partes, origem.nome);
+    if (
+      arquivo.size !== origem.tamanho ||
+      (await hashIfc(await arquivo.arrayBuffer())) !== origem.hash
+    )
+      throw Error();
+    return arquivo;
+  }
+  async function sobrepor() {
+    if (!modelo || !secundario) return;
+    aguardar(true);
+    avisar("");
+    try {
+      comparar([await baixar(modelo), await baixar(secundario)]);
+    } catch {
+      avisar("Falha ao baixar ou conferir os modelos.");
+    } finally {
+      aguardar(false);
+      informar("");
+    }
+  }
   async function transferir(origem: File[] | ModeloIfc) {
     aguardar(true);
     avisar("");
@@ -106,27 +150,7 @@ export default function ConsultaLocal({
         if (!primeiro || i < 0) throw Error();
         abrir(primeiro.arquivo);
       } else {
-        const urls = await abrirModelo(obra.id, origem);
-        if (!urls) throw Error();
-        const partes = [];
-        for (const [i, url] of urls.entries()) {
-          if (!url) throw Error();
-          informar(`Baixando parte ${i + 1} de ${urls.length}…`);
-          const resposta = await fetch(url, {
-            cache: "no-store",
-            credentials: "omit",
-            referrerPolicy: "no-referrer",
-          });
-          if (!resposta.ok) throw Error();
-          partes.push(await resposta.blob());
-        }
-        const arquivo = new File(partes, origem.nome);
-        if (
-          arquivo.size !== origem.tamanho ||
-          (await hashIfc(await arquivo.arrayBuffer())) !== origem.hash
-        )
-          throw Error();
-        abrir(arquivo);
+        abrir(await baixar(origem));
       }
       mudar((n) => n + 1);
     } catch {
@@ -173,6 +197,18 @@ export default function ConsultaLocal({
       aguardar(false);
     }
   }
+  if (par && modelo && secundario)
+    return (
+      <section className="inspecao-ifc">
+        <Comparacao
+          par={par}
+          chave={["ifc-comparacao", escopo, modelo.hash, secundario.hash].join(
+            ":",
+          )}
+          fechar={() => comparar(undefined)}
+        />
+      </section>
+    );
   const seletor = (
     <label className="arquivo">
       <FolderOpen />
@@ -288,6 +324,34 @@ export default function ConsultaLocal({
                 onClick={() => transferir(modelo)}
               >
                 Abrir IFC da obra
+              </button>
+            </>
+          )}
+          {modelos.some((m) => m.hash !== modelo?.hash) && (
+            <>
+              <label htmlFor="sobrepor">
+                Comparar com o IFC selecionado acima
+              </label>
+              <select
+                id="sobrepor"
+                disabled={busy}
+                value={secundario?.hash ?? ""}
+                onChange={(e) => escolherOutro(e.target.value)}
+              >
+                <option value="">Escolha o segundo modelo</option>
+                {modelos
+                  .filter((m) => m.hash !== modelo.hash)
+                  .map((m) => (
+                    <option key={m.hash + m.nome} value={m.hash}>
+                      {m.nome} · {formatarTamanho(m.tamanho)} ·{" "}
+                      {new Date(m.criado).toLocaleString("pt-BR", {
+                        timeZone: "America/Fortaleza",
+                      })}
+                    </option>
+                  ))}
+              </select>
+              <button disabled={busy || !secundario} onClick={sobrepor}>
+                Sobrepor em planta e 3D
               </button>
             </>
           )}
