@@ -1,5 +1,16 @@
 "use client";
 
+import "./planta-ifc.css";
+import type { CenaPlanta, Captura } from "@/features/bim/camada-planta";
+import { SelecaoObra } from "@/features/bim/selecao-obra";
+import {
+  recuperarSelecao,
+  unirSelecao,
+  type Escolhida,
+  type EquipeIfc,
+  type Retomada,
+  type OrigemPdf,
+} from "@/features/bim/selecao-integrada";
 import { erroArquivoIfc, hashIfc } from "@/features/bim/arquivo-ifc";
 import { guardarCacheIfc, lerCacheIfc } from "@/features/bim/cache-ifc";
 import {
@@ -30,6 +41,7 @@ import {
   ChartNoAxesCombined,
   Calculator,
   Scan,
+  Layers,
 } from "lucide-react";
 import { RelatorioImportacao } from "@/features/bim/relatorio-importacao";
 import type { Relatorio } from "@/features/bim/relatorio";
@@ -37,6 +49,10 @@ import type { Elemento } from "@/features/bim/quantitativos";
 import Consulta, { type Cores } from "@/features/bim/consulta";
 import { camadaEletrica, type Camada } from "@/features/bim/camada-eletrica";
 import { navegacao, type Modo } from "@/features/bim/navegacao";
+
+const PlantaIfc = dynamic(() => import("@/features/bim/planta-ifc"), {
+  ssr: false,
+});
 
 const PainelOrcamento = dynamic(
   () => import("@/features/bim/painel-orcamento"),
@@ -51,16 +67,28 @@ const PainelOrcamento = dynamic(
 );
 
 export default function Visualizador({
+  equipe = [],
+  retomar,
+  plantas,
   obra,
   podeOrcar,
   arquivo,
   escopo,
 }: {
+  equipe?: EquipeIfc;
+  retomar?: Retomada;
+  plantas?: { id: string; nome: string }[];
   obra: { id: string; nome: string };
   podeOrcar: boolean;
   arquivo: EntradaIfc;
   escopo: string;
 }) {
+  const captura = useRef<Captura | null>(null);
+  const [ambiente, integrar] = useState<CenaPlanta>();
+  const [grupo, definirGrupo] = useState<Escolhida[]>([]);
+  const [tarefa, definirTarefa] = useState<Retomada>();
+  const [verPeca, mirar] = useState<Escolhida>();
+  const [planta, mostrarPlanta] = useState(false);
   const [itens, listar] = useState<Elemento[]>([]);
   const pedidoOrcamento = useSearchParams().get("orcamento") || undefined;
   const [recorte, orcar] = useState<{
@@ -68,6 +96,7 @@ export default function Visualizador({
     servico: Servico;
   } | null>(podeOrcar && pedidoOrcamento ? { servico: "elemento" } : null);
   const [sha, identificar] = useState("");
+  const plantaAberta = useEffectEvent(() => planta && !recorte);
   const [apontado, apontar] = useState<Elemento>();
   const [recolhido, recolher] = useState(false);
   const orcamentoAberto = useEffectEvent(() => recorte);
@@ -100,6 +129,22 @@ export default function Visualizador({
     ids: Set<number>;
     alternar: (e?: Elemento) => void;
   } | null>(null);
+  const restaurarTarefa = useEffectEvent(
+    (hash: string, elementos: Elemento[]) => {
+      if (!retomar) return;
+      try {
+        const lista = recuperarSelecao(retomar.ancora, hash, elementos);
+        definirGrupo(lista);
+        definirTarefa(retomar);
+        acao.current(
+          lista.map((p) => p.item),
+          true,
+        );
+      } catch (erro) {
+        avisar((erro as Error).message);
+      }
+    },
+  );
   function iniciar(base: Elemento[], cores: Cores = new Map()) {
     coresAtuais.current = cores;
     const conjunto = new Set<Elemento>();
@@ -578,6 +623,34 @@ export default function Visualizador({
             }
           });
       };
+      integrar({
+        cena,
+        capturar(f) {
+          captura.current = f;
+          return () => {
+            if (captura.current === f) captura.current = null;
+          };
+        },
+        selecionar: (item) => acao.current(item ? [item] : []),
+        topo: () => {
+          nav.current?.definir("orbita");
+          const distancia = camera.position.distanceTo(controles.target);
+          camera.position
+            .copy(controles.target)
+            .add(new THREE.Vector3(0, distancia, 0.00001));
+          controles.update();
+          atualizar();
+        },
+        centros: async (ids) => {
+          const caixas = await acompanhar(modelo.getBoxes(ids));
+          signal.throwIfAborted();
+          return caixas.map((c) => {
+            if (c.isEmpty()) return undefined;
+            const { x, y, z } = c.getCenter(new THREE.Vector3());
+            return { x, y: -z, z: y };
+          });
+        },
+      });
       const dom = renderer.domElement;
       let inicio = new THREE.Vector2();
       dom.addEventListener(
@@ -592,6 +665,19 @@ export default function Visualizador({
         (e) => {
           const mouse = new THREE.Vector2(e.clientX, e.clientY);
           if (inicio.distanceTo(mouse) > 4) return;
+          const pegar = plantaAberta() ? captura.current : null;
+          if (pegar) {
+            acompanhar(modelo.raycast({ camera, mouse, dom }))
+              .then((hit) => {
+                if (!signal.aborted && captura.current === pegar)
+                  pegar(hit?.point, hit ? porId.get(hit.localId) : undefined);
+              })
+              .catch(() => {
+                if (!signal.aborted && captura.current === pegar) pegar();
+              });
+            return;
+          }
+          if (plantaAberta()) return;
           const revisao = orcamentoAberto();
           const lote = revisao ? null : sessao.current;
           if (lote) {
@@ -613,7 +699,12 @@ export default function Visualizador({
           }
           acompanhar(modelo.raycast({ camera, mouse, dom }))
             .then((hit) => {
-              if (signal.aborted || orcamentoAberto() !== revisao) return;
+              if (
+                signal.aborted ||
+                plantaAberta() ||
+                orcamentoAberto() !== revisao
+              )
+                return;
               const item = hit ? porId.get(hit.localId) : undefined;
               if (revisao) {
                 if (item && revisao.itens && !revisao.itens.includes(item)) {
@@ -653,6 +744,7 @@ export default function Visualizador({
             " bytes em Fragments" +
             (reutilizado ? " · cache" : ""),
         );
+        restaurarTarefa(hash, elementos);
         if (pacote) void guardarCacheIfc(escopo, hash, pacote, arquivo.segredo);
       }
     }
@@ -671,29 +763,106 @@ export default function Visualizador({
   }, [arquivo, escopo]);
 
   const pronto = estado.startsWith("Modelo aberto");
+  function aplicarGrupo(lista: Escolhida[]) {
+    definirGrupo(lista);
+    mirar(undefined);
+    definirTarefa(undefined);
+    sessao.current = null;
+    marcar(undefined);
+    selecionar(undefined);
+    exibir(false);
+    fonte.current = "";
+    filtrar("");
+    acao.current(lista.map((p) => p.item));
+    avisar("");
+  }
+  function adicionar(novas: Escolhida[]) {
+    try {
+      aplicarGrupo(unirSelecao(grupo, novas));
+    } catch (err) {
+      avisar((err as Error).message);
+    }
+  }
+  function alternarPeca(item: Elemento, pdf?: OrigemPdf) {
+    if (grupo.some((p) => p.item === item))
+      aplicarGrupo(grupo.filter((p) => p.item !== item));
+    else adicionar([{ item, pdf }]);
+  }
   function escolher(item?: Elemento) {
     sessao.current = null;
     marcar(undefined);
     if (modo !== "andar") avisar("");
     selecionar(item);
-    acao.current(item ? [item] : []);
+    acao.current(item ? [item] : grupo.map((p) => p.item));
   }
   return (
     <>
       <div
         ref={quadro}
         className={
-          recorte && !livre && !recolhido ? "cena com-orcamento" : "cena"
+          planta && !livre && !recorte
+            ? "cena com-planta"
+            : recorte && !livre && !recolhido
+              ? "cena com-orcamento"
+              : "cena"
         }
       />
       <div role="status" className={pronto ? "sr" : "centro vidro"}>
         {estado}
       </div>
+      {pronto && !livre && !recorte && grupo.length > 0 && (
+        <SelecaoObra
+          grupo={grupo}
+          tarefa={tarefa}
+          equipe={equipe}
+          gerir={podeOrcar}
+          usuario={escopo.split(":")[0]}
+          obra={obra.id}
+          sha={sha}
+          modelo={arquivo.name}
+          aoCriar={(v) => {
+            definirTarefa(v);
+            avisar("Tarefa criada com a seleção atual.");
+          }}
+          destacar={(lista) => {
+            const alvo = grupo.find(({ item }) => item === lista[0]);
+            mirar(lista.length === 1 && alvo ? { ...alvo } : undefined);
+            acao.current(lista, true);
+          }}
+          limpar={() => aplicarGrupo([])}
+          remover={(e) => alternarPeca(e)}
+          orcar={(servico) => {
+            exibir(false);
+            orcar({ itens: grupo.map((p) => p.item), servico });
+          }}
+        />
+      )}
+      {pronto && planta && ambiente && (
+        <div hidden={livre || !!recorte}>
+          <PlantaIfc
+            selecao={{
+              selecionadas: new Map(grupo.map((p) => [p.item, p.pdf])),
+              alternarPeca,
+              verPeca,
+            }}
+            plantas={plantas ?? []}
+            ambiente={ambiente}
+            itens={itens}
+            escopo={escopo + ":" + sha}
+            modelo={sha}
+            fechar={() => {
+              mostrarPlanta(false);
+              escolher();
+            }}
+          />
+        </div>
+      )}
       {pronto && podeOrcar && recorte && (
         <div hidden={livre || recolhido}>
           <PainelOrcamento
             obra={obra}
             escopo={escopo}
+            tarefaCriada={tarefa}
             sha={sha}
             modelo={arquivo.name}
             inicial={pedidoOrcamento}
@@ -715,7 +884,13 @@ export default function Visualizador({
             fechar={() => {
               apontar(undefined);
               orcar(null);
-              acao.current(marcados?.length ? marcados : atual ? [atual] : []);
+              acao.current(
+                marcados?.length
+                  ? marcados
+                  : atual
+                    ? [atual]
+                    : grupo.map((p) => p.item),
+              );
             }}
           />
         </div>
@@ -727,6 +902,9 @@ export default function Visualizador({
       )}
       <div hidden={livre || !painel || !!recorte}>
         <Consulta
+          integrarSelecao={(lista) =>
+            adicionar(lista.map((item) => ({ item })))
+          }
           orcar={
             pronto && podeOrcar
               ? (grupo, servico) => orcar({ itens: grupo, servico })
@@ -777,16 +955,21 @@ export default function Visualizador({
         </button>
       ) : (
         <>
-          {pronto && !painel && !recorte && relatorio && (
-            <details className="previa-importacao vidro">
-              <summary>
-                Relatório IFC · {relatorio.avisos.length}{" "}
-                {relatorio.avisos.length === 1 ? "aviso" : "avisos"}
-              </summary>
-              <RelatorioImportacao dados={relatorio} local />
-            </details>
-          )}
-          {pronto && !painel && !recorte && podeOrcar && (
+          {pronto &&
+            !painel &&
+            !recorte &&
+            !planta &&
+            !grupo.length &&
+            relatorio && (
+              <details className="previa-importacao vidro">
+                <summary>
+                  Relatório IFC · {relatorio.avisos.length}{" "}
+                  {relatorio.avisos.length === 1 ? "aviso" : "avisos"}
+                </summary>
+                <RelatorioImportacao dados={relatorio} local />
+              </details>
+            )}
+          {pronto && !painel && !recorte && !planta && podeOrcar && (
             <button
               className="consultar vidro abrir-orcamento"
               aria-label="Orçamento"
@@ -802,7 +985,7 @@ export default function Visualizador({
               <span>Orçamento</span>
             </button>
           )}
-          {!painel && !recorte && (
+          {!painel && !recorte && !planta && (
             <button
               className="consultar vidro"
               onClick={() => exibir(true)}
@@ -813,6 +996,21 @@ export default function Visualizador({
             </button>
           )}
 
+          {pronto && !painel && !recorte && !planta && (
+            <button
+              className="consultar vidro abrir-planta"
+              aria-label="Planta 2D"
+              onClick={() => {
+                nav.current?.definir("orbita");
+                escolher();
+                explicar(false);
+                mostrarPlanta(true);
+              }}
+            >
+              <Layers />
+              <span>Planta 2D</span>
+            </button>
+          )}
           <div className="barra ferramentas vidro">
             {(
               [
@@ -823,7 +1021,7 @@ export default function Visualizador({
             ).map(([m, t, I]) => (
               <button
                 key={m}
-                disabled={!pronto}
+                disabled={!pronto || (planta && m !== "orbita")}
                 title={t}
                 aria-label={t}
                 aria-pressed={modo === m}

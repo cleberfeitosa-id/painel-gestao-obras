@@ -105,6 +105,7 @@ const paleta = [
   "#728394",
 ];
 type Props = {
+  integrarSelecao?: (grupo: Elemento[]) => void;
   orcar?: (itens: Elemento[], servico: Servico) => void;
   extra?: Camada;
   percurso: Elemento[];
@@ -126,6 +127,7 @@ type Props = {
   fechar: () => void;
 };
 export default function Consulta({
+  integrarSelecao,
   orcar,
   itens,
   escopo: escopoLocal,
@@ -565,6 +567,14 @@ export default function Consulta({
         className="rolagem"
         key={atual?.exp ?? JSON.stringify([aberto, eletrica, caminho, versao])}
       >
+        {integrarSelecao && (atual || lista.length > 0) && (
+          <button
+            className="adicionar-ifc"
+            onClick={() => integrarSelecao(atual ? [atual] : lista)}
+          >
+            Adicionar à seleção · {atual ? 1 : lista.length}
+          </button>
+        )}
         {orcar && (atual || lista.length > 0) && (
           <button
             className="vincular-orcamento"

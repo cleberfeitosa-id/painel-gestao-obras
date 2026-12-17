@@ -246,3 +246,35 @@
     font-weight: 550;
   }
 }
+
+.inspecao-ifc .aprovacao-quantitativo {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 10px;
+  border-radius: 10px;
+  background: #edf7f4;
+  overflow-wrap: anywhere;
+  summary {
+    cursor: pointer;
+    color: #08685e;
+    font-weight: 600;
+  }
+  button {
+    white-space: normal;
+  }
+  button.primario,
+  .linha button.primario {
+    color: #fff;
+    background: #06665a;
+  }
+  button.primario:hover {
+    background: #044f47;
+  }
+  .nota-orc {
+    margin: 0;
+    display: grid;
+    gap: 7px;
+    min-width: 0;
+  }
+}

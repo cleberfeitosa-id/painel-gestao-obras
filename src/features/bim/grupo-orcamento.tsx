@@ -1,3 +1,7 @@
+import {
+  AprovarQuantitativo,
+  type ContextoAprovacao,
+} from "@/features/bim/aprovar-quantitativo";
 import { useState } from "react";
 import Link from "next/link";
 import { VincularTarefa, type Atribuir } from "@/features/bim/vincular-tarefa";
@@ -20,6 +24,7 @@ import {
 } from "@/features/bim/exportar-memorial";
 
 type Propriedades = {
+  aprovacao?: ContextoAprovacao;
   tarefas?: TarefaIfc[];
   atribuir: Atribuir;
   expandido: boolean;
@@ -113,6 +118,7 @@ function EscolherLinha({
 }
 
 export function GrupoOrcamento({
+  aprovacao,
   tarefas,
   atribuir,
   expandido,
@@ -176,6 +182,13 @@ export function GrupoOrcamento({
               ))}
               <small>Os insumos já fazem parte do serviço.</small>
             </details>
+          )}
+          {i && aprovacao && (
+            <AprovarQuantitativo
+              ctx={aprovacao}
+              parcelas={g.parcelas}
+              atribuir={atribuir}
+            />
           )}
           <div className="acoes-orc">
             {g.parcelas.length > 1 && (

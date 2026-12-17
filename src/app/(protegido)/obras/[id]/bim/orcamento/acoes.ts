@@ -1,5 +1,10 @@
 "use server";
 
+import {
+  esquemaAprovar,
+  indexarAprovacoes,
+  memoriaAprovada,
+} from "@/features/bim/aprovacao-quantitativo";
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import {
@@ -96,6 +101,9 @@ export async function consultarOrcamentoIfc(
           composicao: comp?.nome,
           unidadeComposicao: comp?.unidade,
           atualizacaoComposicao: comp?.atualizado_em,
+          recursos: comp?.composicao_componentes
+            .slice()
+            .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
           componentes: comp?.composicao_componentes.map((c) => c.nome).sort(),
           coeficientes: comp?.composicao_componentes
             .map((c) => c.quantidade + " " + c.unidade + " · " + c.nome)
@@ -124,7 +132,12 @@ export async function consultarOrcamentoIfc(
       atual,
       linhas,
       revisao: createHash("sha256")
-        .update(JSON.stringify([atual, linhas]))
+        // Os coeficientes ja fazem parte da revisao dos rascunhos existentes.
+        .update(
+          JSON.stringify([atual, linhas], (k, v) =>
+            k === "recursos" ? undefined : v,
+          ),
+        )
         .digest("hex"),
     };
   } catch {
@@ -174,7 +187,19 @@ export async function consultarVinculosIfc(
   if (servico) consulta.eq("servico", servico);
   if (tarefa) consulta.eq("tarefa_id", tarefa);
   if (versao !== undefined) consulta.eq("versao", versao);
-  const [lotes, tarefas] = await Promise.all([
+  const aceites = cliente
+    .from("ifc_quantitativos")
+    .select(
+      "id,criado_em,orcamento_id,versao,sha,servico,item_id,origens,quantidade,unidade,descricao:memoria->linha->>descricao",
+    )
+    .eq("obra_id", obra)
+    .order("criado_em", { ascending: false })
+    .order("id");
+  if (orcamento) aceites.eq("orcamento_id", orcamento);
+  if (sha) aceites.eq("sha", sha);
+  if (servico) aceites.eq("servico", servico);
+  if (versao !== undefined) aceites.eq("versao", versao);
+  const [lotes, tarefas, aprovados] = await Promise.all([
     buscarTodasLinhas(consulta, 500),
     sha
       ? buscarTodasLinhas(
@@ -186,6 +211,7 @@ export async function consultarVinculosIfc(
             .order("id"),
         )
       : { data: [], error: null },
+    buscarTodasLinhas(aceites, 500),
   ]);
   if (lotes.error && ["PGRST205", "42P01"].includes(lotes.error.code))
     return { erro: "Compartilhamento ainda não instalado.", local: true };
@@ -203,11 +229,29 @@ export async function consultarVinculosIfc(
   }
   const financeiro =
     perfil.papel === "admin" || perfil.pode_editar_financeiro === true;
+  const aprovado = indexarAprovacoes(aprovados.data ?? []);
   return {
     usuario: user.id,
     financeiro,
+    historico:
+      orcamento && !sha && !tarefa
+        ? aprovados.data?.map(
+            ({ id, versao, quantidade, unidade, criado_em, descricao }) => ({
+              id,
+              versao,
+              quantidade,
+              unidade,
+              criado_em,
+              descricao,
+            }),
+          )
+        : undefined,
+    erroQuantitativos: aprovados.error
+      ? "Aprovações indisponíveis. Confira a atualização do banco e o acesso."
+      : undefined,
     registros: lotes.data.map((v) => ({
       ...v,
+      quantitativo: aprovado(v),
       preco: financeiro ? v.preco : null,
     })),
     tarefas: tarefas.data,
@@ -252,4 +296,100 @@ export async function publicarVinculosIfc(
   revalidatePath("/obras/" + p.obra + "/orcamentos/" + p.orcamento);
   revalidatePath("/obras/" + p.obra + "/orcamentos/painel");
   return { salvos: linhas.length };
+}
+
+export async function aprovarQuantitativoIfc(entrada: unknown) {
+  const parsed = esquemaAprovar.safeParse(entrada);
+  if (!parsed.success) return { erro: "Reveja a seleção e as revisões." };
+  const p = parsed.data;
+  const c = await consultarOrcamentoIfc(p.obra, p.orcamento);
+  if ("erro" in c) return c;
+  const linha = c.linhas.find((l) => l.id === p.item);
+  if (
+    c.usuario !== p.usuario ||
+    c.atual.versao !== p.versao ||
+    c.revisao !== p.revisao ||
+    !linha?.composicao_id ||
+    !linha.atualizacaoComposicao ||
+    !linha.recursos?.length
+  )
+    return {
+      erro: "Composição ou revisão alterada. Atualize o orçamento antes de aprovar.",
+    };
+  const cliente = await createClient();
+  const {
+    data: { user },
+  } = await cliente.auth.getUser();
+  if (user?.id !== p.usuario)
+    return { erro: "Sessão alterada. Reabra a obra." };
+  const { data: perfil } = await cliente
+    .from("perfis")
+    .select("ativo,papel,pode_editar_financeiro")
+    .eq("id", user.id)
+    .single();
+  if (
+    !perfil?.ativo ||
+    !(
+      perfil.papel === "admin" ||
+      (perfil.papel === "gestor" && perfil.pode_editar_financeiro)
+    )
+  )
+    return { erro: "A aprovação exige permissão financeira." };
+  const { data, error } = await cliente
+    .from("ifc_quantitativos")
+    .insert({
+      obra_id: p.obra,
+      orcamento_id: p.orcamento,
+      versao: p.versao,
+      sha: p.sha,
+      servico: p.servico,
+      item_id: p.item,
+      composicao_id: linha.composicao_id,
+      composicao_versao: linha.atualizacaoComposicao,
+      origens: p.origens,
+    })
+    .select("id,quantidade,unidade")
+    .single();
+  if (error || !data)
+    return {
+      erro:
+        error?.code === "23505"
+          ? "O lote contém peças já aprovadas. Atualize e confira as restantes."
+          : "Revisão, unidade ou composição divergente. Confira os vínculos antes de aprovar.",
+    };
+  revalidatePath("/obras/" + p.obra + "/orcamentos/" + p.orcamento);
+  return { aprovado: data };
+}
+export async function lerQuantitativoIfc(obra: string, id: string) {
+  if (
+    !z.uuid().safeParse(obra).success ||
+    !z.uuid().safeParse(id).success ||
+    !visualizadorAtivo(obra)
+  )
+    return null;
+  const cliente = await createClient();
+  const {
+    data: { user },
+  } = await cliente.auth.getUser();
+  if (!user) return null;
+  const { data } = await cliente
+    .from("ifc_quantitativos")
+    .select(
+      "quantidade,unidade,memoria,criado_em,autor_id,composicao_id,composicao_versao",
+    )
+    .eq("obra_id", obra)
+    .eq("id", id)
+    .maybeSingle();
+  const memoria = memoriaAprovada.safeParse(data?.memoria);
+  if (!data || !memoria.success) return null;
+  const { data: autor } = await cliente
+    .from("perfis")
+    .select("nome")
+    .eq("id", data.autor_id)
+    .maybeSingle();
+  return {
+    ...data,
+    autor: autor?.nome ?? data.autor_id,
+    memoria: memoria.data,
+  };
 }

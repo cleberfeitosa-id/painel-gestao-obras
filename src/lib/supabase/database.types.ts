@@ -6,6 +6,12 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[]
 
+type QuantitativoAprovadoIfc = {
+  id:string; obra_id:string; orcamento_id:string; versao:number; sha:string;
+  servico:string; item_id:string; composicao_id:string; composicao_versao:string;
+  origens:Json; quantidade:number; unidade:string; memoria:Json; autor_id:string; criado_em:string;
+}
+
 type EventoAssociacaoIfc = {
   obra_id:string; orcamento_id:string; versao:number; sha:string; modelo:string;
   servico:string; guid:string; sequencia:number; decisao:"conferir"|"excluir"|"restaurar";
@@ -22,6 +28,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      ifc_quantitativos: {
+        Row: QuantitativoAprovadoIfc
+        Insert: Omit<QuantitativoAprovadoIfc, "quantidade"|"criado_em"|"autor_id"|"unidade"|"memoria"|"id">
+        Update: never
+        Relationships: []
+      }
       ifc_associacoes: {
         Row: EventoAssociacaoIfc
         Insert: Omit<EventoAssociacaoIfc, "criado_em"|"autor_id">
@@ -1404,6 +1416,7 @@ export type Database = {
       }
       tarefas: {
         Row: {
+          ancora_ifc: Json | null
           aprovacao: Database["public"]["Enums"]["aprovacao_tarefa"]
           atualizado_em: string
           avaliado_em: string | null
@@ -1439,6 +1452,7 @@ export type Database = {
           titulo: string
         }
         Insert: {
+          ancora_ifc?: Json | null
           aprovacao?: Database["public"]["Enums"]["aprovacao_tarefa"]
           atualizado_em?: string
           avaliado_em?: string | null

@@ -1,0 +1,179 @@
+.inspecao-ifc {
+  .consultar.abrir-planta {
+    top: 136px;
+  }
+  .cena.com-planta {
+    right: min(42vw, 535px);
+  }
+  &:has(.com-planta) .ferramentas {
+    left: calc((100vw - min(42vw, 535px)) / 2);
+  }
+  .consulta.planta-ifc {
+    .linha button[aria-pressed="true"] {
+      color: white;
+    }
+    .linha .arquivo.primario {
+      color: white;
+    }
+    .filtros {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .filtros button {
+      background: #edf3f5;
+      color: #145168;
+      font-size: 12px;
+      padding: 6px;
+    }
+    .filtros button[aria-pressed="true"] {
+      background: #08685e;
+      color: white;
+    }
+    .simbolo[data-estado="Rever conjunto"] {
+      background: #b56d00;
+    }
+    .simbolo[data-estado="Fora do escopo"] {
+      background: #667585;
+    }
+    .simbolo[data-estado="Sem candidato"] {
+      background: #ca3712;
+      outline: 2px solid white;
+    }
+    .pagina-pdf button.simbolo.escolhido {
+      background: #d03712;
+    }
+
+    width: min(42vw - 26px, 508px);
+    max-height: calc(100dvh - 32px);
+    font-size: 13px;
+    z-index: 6;
+    header h2 {
+      font-size: 16px;
+      white-space: nowrap;
+    }
+    .rolagem-planta {
+      overflow: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px;
+      overscroll-behavior: contain;
+    }
+    .rolagem-planta > * {
+      flex-shrink: 0;
+    }
+    .linha {
+      justify-content: flex-start;
+      gap: 6px;
+    }
+    .linha :is(b, strong, small) {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    button,
+    .arquivo {
+      padding: 8px;
+      flex-shrink: 0;
+    }
+    select {
+      min-width: 0;
+      flex: 1;
+      border-radius: 8px;
+      padding: 7px;
+      background: #eef3f5;
+      border: 1px solid #cfdbdf;
+    }
+    p {
+      margin: 0;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+    input[type="range"] {
+      flex: 1;
+      accent-color: #08685e;
+    }
+    .janela-pdf {
+      overflow: auto;
+      max-height: 42dvh;
+      border: 1px solid #b8cbd2;
+      border-radius: 8px;
+      background: white;
+    }
+    .pagina-pdf {
+      position: relative;
+      cursor: crosshair;
+    }
+    canvas {
+      width: 100%;
+      touch-action: auto;
+    }
+    .pagina-pdf i,
+    .simbolo {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      padding: 0;
+      width: 18px;
+      height: 18px;
+      display: grid;
+      place-items: center;
+      background: #cb471b;
+      color: white;
+      font: 600 11px system-ui;
+      pointer-events: none;
+    }
+    .simbolo {
+      pointer-events: auto;
+      width: 9px;
+      height: 9px;
+      background: #087b75c9;
+      border: 1px solid white;
+    }
+    .simbolo.escolhido,
+    .simbolo:hover {
+      width: 15px;
+      height: 15px;
+      background: #da4f1f;
+      outline: 3px solid #da4f1f55;
+      z-index: 1;
+    }
+    .diagnostico {
+      background: #fff2dd;
+      padding: 10px;
+      border-radius: 10px;
+    }
+    .diagnostico[data-valido="true"] {
+      background: #e0f1ec;
+      color: #065c53;
+    }
+    summary {
+      cursor: pointer;
+    }
+    [role="alert"] {
+      color: #9c3513;
+    }
+  }
+  @media (max-width: 1000px) {
+    .cena.com-planta {
+      right: 0;
+      bottom: 49dvh;
+    }
+    .consulta.planta-ifc {
+      top: auto;
+      bottom: 8px;
+      right: 8px;
+      width: calc(100vw - 16px);
+      max-height: 48dvh;
+    }
+    &:has(.com-planta) .ferramentas {
+      bottom: 50dvh;
+      left: 50%;
+    }
+    .consulta.planta-ifc .janela-pdf {
+      max-height: 25dvh;
+    }
+  }
+}

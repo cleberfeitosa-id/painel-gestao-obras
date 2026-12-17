@@ -1,3 +1,14 @@
+import {
+  ancoraIfc,
+  montarAncora,
+  recuperarSelecao,
+  unirSelecao,
+  pedidoTarefaIfc,
+} from "@/features/bim/selecao-integrada";
+import {
+  indexarAprovacoes,
+  paraAprovar,
+} from "@/features/bim/aprovacao-quantitativo";
 import { test, expect } from "@playwright/test";
 import type { Elemento } from "@/features/bim/quantitativos";
 import {
@@ -411,4 +422,125 @@ test("edição em andamento detecta outra decisão ou mudança no grupo, sem blo
       aplicarRevisao(bases.slice(0, 1), cat, new Map(), [evento()]),
     ),
   ).not.toBe(inicial);
+});
+const primeira = { ...a, id: 1 },
+  segunda = { ...b, id: 2 };
+const pdf = {
+  hash: "2".repeat(64),
+  pagina: 2,
+  x: 37.6,
+  y: 144,
+  origem: "projecao" as const,
+};
+test("a mesma peça entra uma vez e conserva o ponto no PDF ao voltar pelo IFC", () => {
+  const grupo = unirSelecao(
+    [{ item: primeira }],
+    [{ item: primeira, pdf }, { item: segunda }, { item: primeira }],
+  );
+  expect(grupo).toHaveLength(2);
+  const origem = montarAncora(fonte.sha, fonte.modelo, grupo);
+  expect(origem.pecas[0]).toMatchObject({
+    guid: primeira.guid,
+    pdf,
+    pavimento: "Piso 1",
+  });
+  expect(recuperarSelecao(origem, fonte.sha, [segunda, primeira])).toEqual(
+    grupo,
+  );
+  expect(() =>
+    recuperarSelecao(origem, "b".repeat(64), [primeira, segunda]),
+  ).toThrow(/retomar/);
+  expect(() => recuperarSelecao(origem, fonte.sha, [primeira])).toThrow(
+    /ausente/,
+  );
+  expect(() =>
+    recuperarSelecao(origem, fonte.sha, [primeira, { ...primeira }, segunda]),
+  ).toThrow(/ambígua/);
+});
+test("seleção e tarefa rejeitam colisão, página inválida, repetição e quantidade acima de 500", () => {
+  for (const item of [
+    a,
+    { ...primeira, colide: true },
+    { ...primeira, guid: "invalido" },
+  ])
+    expect(() => unirSelecao([], [{ item }])).toThrow();
+  const lote = Array.from({ length: 501 }, (_, id) => ({
+    item: { ...primeira, id, guid: String(id).padStart(22, "0") },
+  }));
+  expect(() => unirSelecao([], lote)).toThrow(/500/);
+  const origem = montarAncora(fonte.sha, fonte.modelo, lote.slice(1));
+  expect(origem.pecas).toHaveLength(500);
+  const p = origem.pecas[0];
+  for (const pecas of [[], [p, p], [{ ...p, pdf: { ...pdf, pagina: 0 } }]])
+    expect(ancoraIfc.safeParse({ ...origem, pecas }).success).toBe(false);
+  const pedido = {
+    id: id(12),
+    obra: id(1),
+    usuario: id(2),
+    titulo: " Parede ",
+    descricao: "",
+    responsavel: null,
+    prazo: "2026-02-29",
+    prioridade: "media",
+    ancora: origem,
+  };
+  expect(pedidoTarefaIfc.safeParse(pedido).success).toBe(false);
+  expect(pedidoTarefaIfc.parse({ ...pedido, prazo: null }).titulo).toBe(
+    "Parede",
+  );
+});
+test("apenas revisões exatas e vigentes recebem o selo do lote", () => {
+  const v = evento();
+  const aprovada = indexarAprovacoes([
+    { ...v, id: id(12), item_id: linha.id, origens: { [a.guid]: 1 } },
+  ]);
+  expect(aprovada(v)?.id).toBe(id(12));
+  for (const diferente of [
+    { sequencia: 2 },
+    { item_id: id(5) },
+    { versao: 98 },
+    { sha: "f".repeat(64) },
+    { servico: "outro" },
+    { vigente: false },
+    { duplicado: true },
+    { guid: b.guid },
+  ]) {
+    expect(aprovada({ ...v, ...diferente })).toBeUndefined();
+  }
+});
+test("a prévia separa quantidades já aprovadas e recusa pendências, repetição e rascunho", () => {
+  const l = {
+    ...linha,
+    recursos: [{ nome: "Fita", unidade: "m", quantidade: 0.25 }],
+  };
+  const v = evento();
+  const [p, q] = aplicarRevisao(bases, { ...cat, linhas: [l] }, new Map(), [
+    v,
+    evento({ guid: b.guid, quantidade: 1.2 }),
+  ]);
+  expect(paraAprovar([p, q])).toMatchObject({
+    quantidade: 4.7,
+    n: 2,
+    origens: { [a.guid]: 1, [b.guid]: 1 },
+  });
+  expect(paraAprovar([p, p])).toBeUndefined();
+  for (const rejeitada of [
+    { ...p, parcela: 99 },
+    { ...p, vinculo: undefined },
+    { ...p, linha },
+    { ...p, vinculo: evento({ duplicado: true }) },
+    { ...p, vinculo: evento({ vigente: false }) },
+  ]) {
+    expect(paraAprovar([rejeitada, q])).toBeUndefined();
+  }
+  const parcial = {
+    ...p,
+    vinculo: { ...v, quantitativo: { id: id(9), data } },
+  };
+  expect(paraAprovar([parcial])).toBeUndefined();
+  expect(paraAprovar([parcial, q])).toMatchObject({
+    quantidade: 1.2,
+    n: 1,
+    origens: { [b.guid]: 1 },
+  });
 });

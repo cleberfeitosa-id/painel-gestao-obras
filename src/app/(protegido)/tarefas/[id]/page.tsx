@@ -27,6 +27,7 @@ import {
   Avatar,
   Botao,
 } from "@/components/ui";
+import { ancoraIfc } from "@/features/bim/selecao-integrada";
 import { AlterarStatus } from "@/components/tarefas/alterar-status";
 import { Comentarios } from "@/components/tarefas/comentarios";
 import { Anexos } from "@/components/tarefas/anexos";
@@ -245,6 +246,7 @@ export default async function DetalheTarefaPage({
   ]);
 
   if (!tarefa) notFound();
+  const ancora = ancoraIfc.safeParse(tarefa.ancora_ifc);
 
   const dadosPlanta =
     tarefa.localizacao_tipo !== "nenhuma" && tarefa.planta_id && tarefa.pagina
@@ -356,6 +358,12 @@ export default async function DetalheTarefaPage({
         </div>
       </div>
 
+      {visualizadorAtivo(tarefa.obra_id) && ancora.success && (
+        <Link className="block rounded-xl border border-emerald-200 bg-emerald-50 p-4 font-medium text-emerald-900"
+          href={`/obras/${tarefa.obra_id}/bim?tarefaIfc=${tarefa.id}`}>
+          Retomar seleção no IFC · {ancora.data.modelo} · {ancora.data.pecas.length === 1 ? "1 peça" : ancora.data.pecas.length + " peças"} →
+        </Link>
+      )}
       {usuario.eGestor && visualizadorAtivo(tarefa.obra_id) && <AvancoOrcamento obra={tarefa.obra_id} tarefa={tarefa.id} />}
       <div className="grid min-w-0 max-w-full gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">

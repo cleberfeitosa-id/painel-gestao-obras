@@ -21,6 +21,7 @@ export type LinhaOrcamentoIfc = ItemOrcamentoIfc & {
   composicao_versao: string | null;
   atualizacaoComposicao?: string;
   coeficientes?: string[];
+  recursos?: { nome: string; unidade: string; quantidade: number }[];
 };
 type Orcamento = {
   id: string;

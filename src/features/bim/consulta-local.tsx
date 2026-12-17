@@ -22,6 +22,7 @@ import { RelatorioImportacao } from "@/features/bim/relatorio-importacao";
 import type { RevisaoObra } from "@/features/bim/relatorio";
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import type { EquipeIfc, Retomada } from "@/features/bim/selecao-integrada";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Box, CloudUpload, FolderOpen, X } from "lucide-react";
 const Comparacao = dynamic(() => import("@/features/bim/comparacao"), {
@@ -36,12 +37,20 @@ const Visualizador = dynamic(() => import("@/features/bim/visualizador"), {
   ),
 });
 export default function ConsultaLocal({
+  equipe,
+  podeGerir,
+  retomar,
+  plantas,
   obra,
   escopo,
   nuvem,
   revisoes,
   indisponivel,
 }: {
+  equipe?: EquipeIfc;
+  podeGerir: boolean;
+  retomar?: Retomada;
+  plantas?: { id: string; nome: string }[];
   obra: { id: string; nome: string };
   escopo: string;
   nuvem: Awaited<ReturnType<typeof listarModelos>>;
@@ -383,9 +392,12 @@ export default function ConsultaLocal({
       </div>
       {arquivo ? (
         <Visualizador
+          equipe={equipe}
+          retomar={retomar}
+          plantas={plantas}
           key={chave}
           obra={obra}
-          podeOrcar={nuvem?.podeEnviar ?? false}
+          podeOrcar={podeGerir}
           arquivo={arquivo}
           escopo={escopo}
         />
@@ -393,6 +405,12 @@ export default function ConsultaLocal({
         <div className="centro vidro inicio-ifc">
           <Box />
           <h1>Modelo IFC</h1>
+          {retomar && (
+            <p>
+              Para retomar “{retomar.titulo}”, abra {retomar.ancora.modelo} ·{" "}
+              {retomar.ancora.sha.slice(0, 10)}
+            </p>
+          )}
           <strong>{obra.nome}</strong>
           <p>
             Explore o modelo, consulte quantitativos e revise circuitos e

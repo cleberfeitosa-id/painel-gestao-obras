@@ -1,0 +1,171 @@
+.inspecao-ifc {
+  .selecao-obra {
+    z-index: 5;
+    position: fixed;
+    left: 16px;
+    top: 80px;
+    padding: 6px;
+    font-size: 13px;
+    max-width: calc(100vw - 32px);
+    .atalhos-selecao {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    button {
+      padding: 8px;
+      flex-shrink: 0;
+    }
+    button[aria-expanded="true"] {
+      color: #09665f;
+      background: #e0f1ec;
+    }
+    .pecas-selecao {
+      display: grid;
+      gap: 8px;
+      padding: 6px;
+      width: min(340px, 100vw - 48px);
+    }
+    .ir-peca {
+      flex: 1;
+      min-width: 0;
+      display: grid;
+      justify-content: start;
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
+    .lista-selecao {
+      overflow: auto;
+      max-height: 34dvh;
+    }
+    .lista-selecao > div {
+      border-top: 1px solid #dfebee;
+    }
+    select {
+      min-width: 0;
+      background: #edf4f6;
+      border-radius: 7px;
+      padding: 8px;
+      flex: 1;
+    }
+    .tarefa-selecao {
+      display: block;
+      padding: 7px;
+      width: min(275px, 100%);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: #04665a;
+      text-decoration: underline;
+    }
+  }
+  .nova-tarefa-ifc {
+    margin: auto;
+    width: min(440px, 94vw);
+    max-height: 92dvh;
+    color: inherit;
+    padding: 0;
+    &::backdrop {
+      background: #0c263e66;
+      backdrop-filter: blur(3px);
+    }
+    h2 {
+      font-size: 17px;
+      font-weight: 650;
+    }
+    fieldset {
+      padding: 16px;
+      display: grid;
+      gap: 13px;
+    }
+    label {
+      display: grid;
+      gap: 5px;
+      font-size: 13px;
+      font-weight: 600;
+      min-width: 0;
+    }
+    input,
+    textarea,
+    select {
+      border: 1px solid #c4d5db;
+      border-radius: 8px;
+      padding: 8px;
+      background: white;
+      width: 100%;
+      font: 400 15px system-ui;
+    }
+    .dupla-tarefa {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .resumo-tarefa {
+      padding: 10px;
+      background: #e0f1ec;
+      color: #055c54;
+      overflow-wrap: anywhere;
+      border-radius: 10px;
+    }
+    [role="alert"] {
+      color: #993525;
+    }
+  }
+  .consulta .adicionar-ifc {
+    width: 100%;
+    color: white;
+    background: #08685e;
+    margin-bottom: 8px;
+  }
+  .consulta .adicionar-ifc:hover {
+    background: #05564d;
+  }
+  .planta-ifc .pagina-pdf button.simbolo[aria-pressed="true"] {
+    background: #633cbe;
+    outline: 2px solid #fff;
+    box-shadow: 0 0 0 4px #633cbe;
+    z-index: 1;
+  }
+  .planta-ifc .pagina-pdf i.projecao-ifc {
+    background: #633cbe;
+    outline: 2px solid white;
+    z-index: 2;
+    font-size: 15px;
+  }
+  .selecao-obra:has(.pecas-selecao) {
+    z-index: 8;
+  }
+  @media (max-width: 850px) {
+    .selecao-obra {
+      left: 8px;
+      top: 72px;
+      max-width: calc(100vw - 84px);
+      .pecas-selecao {
+        width: min(340px, 100vw - 98px);
+      }
+      .atalhos-selecao {
+        flex-wrap: wrap;
+      }
+      .ir-peca {
+        overflow: hidden;
+      }
+      .atalhos-selecao button:is([aria-expanded], .primario) svg {
+        display: none;
+      }
+    }
+    .selecao-obra button {
+      padding: 7px 5px;
+    }
+    .selecao-obra .lista-selecao {
+      max-height: 22dvh;
+    }
+    &:has(.com-planta) .selecao-obra {
+      max-height: 39dvh;
+      overflow: auto;
+    }
+    &:has(.selecao-obra) .consulta:not(.planta-ifc) {
+      top: 166px;
+      max-height: calc(100dvh - 250px);
+    }
+  }
+}

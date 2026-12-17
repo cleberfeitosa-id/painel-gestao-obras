@@ -3,7 +3,9 @@ import { STATUS_TAREFA } from "@/lib/domain/rotulos";
 import type { Elemento } from "@/features/bim/quantitativos";
 
 export type VinculoIfc =
-  Database["public"]["Views"]["ifc_associacoes_atuais"]["Row"];
+  Database["public"]["Views"]["ifc_associacoes_atuais"]["Row"] & {
+    quantitativo?: { id: string; data: string };
+  };
 export type TarefaIfc = Pick<
   Database["public"]["Tables"]["tarefas"]["Row"],
   "id" | "titulo" | "aprovacao" | "status"
@@ -13,6 +15,15 @@ export type ColaboracaoIfc = {
   tarefas: TarefaIfc[];
   usuario: string;
   financeiro: boolean;
+  erroQuantitativos?: string;
+  historico?: {
+    id: string;
+    versao: number;
+    quantidade: number;
+    unidade: string;
+    criado_em: string;
+    descricao: string | null;
+  }[];
 };
 export const SEM_AMBIENTE = "Ambiente não identificado";
 export function ambienteIfc(e: Elemento) {

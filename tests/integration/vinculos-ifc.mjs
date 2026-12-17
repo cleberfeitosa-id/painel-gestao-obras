@@ -81,6 +81,23 @@ try {
       "utf8",
     ),
   );
+  await db.exec(`
+    alter table tarefas add column criado_por uuid, add column responsavel_id uuid;
+    alter table composicoes add column nome text default 'Conjunto', add column unidade text default 'UN';
+    create table composicao_componentes(id uuid primary key, composicao_id uuid, nome text, unidade text, codigo text, categoria text, quantidade numeric);
+    insert into composicao_componentes values ('${id(22)}','${id(9)}','Tomada','UN','T1','material',2.5);
+    grant select on composicao_componentes to authenticated;
+    grant insert,update on tarefas to authenticated;
+  `);
+  await db.exec(
+    await readFile(
+      new URL(
+        "../../supabase/migrations/20261217141000_selecao_e_aprovacao_ifc.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
   const a = {
     obra_id: id(1),
     orcamento_id: id(6),
@@ -121,7 +138,109 @@ try {
     { quantidade: -1 },
   ])
     await assert.rejects(insert({ ...a, ...fora }));
+  const criar = (n, guids, responsavel = id(4), pdf) =>
+    db.query(
+      "insert into tarefas(id,obra_id,titulo,criado_por,responsavel_id,ancora_ifc) values ($1,$2,'Teste',auth.uid(),$3,$4::jsonb)",
+      [
+        id(n),
+        id(1),
+        responsavel,
+        JSON.stringify({
+          sha: a.sha,
+          modelo: a.modelo,
+          pecas: guids.map((guid) => ({
+            guid,
+            ambiente: "Copa",
+            pavimento: "Térreo",
+            pdf,
+          })),
+        }),
+      ],
+    );
+  const pdf = {
+    hash: "e".repeat(64),
+    pagina: 1,
+    x: 35.4,
+    y: 42,
+    origem: "projecao",
+  };
+  await assert.rejects(criar(11, [a.guid], id(4), { ...pdf, pagina: 0 }));
+  await assert.rejects(criar(11, [a.guid], id(4), { ...pdf, x: "abc" }));
+  await criar(11, [a.guid], id(4), pdf);
+  await assert.rejects(criar(11, [a.guid]), (e) => e.code === "23505");
+  await assert.rejects(criar(12, [a.guid, a.guid]));
+  await assert.rejects(criar(12, []));
+  await assert.rejects(criar(12, [a.guid], id(99)));
+  await assert.rejects(
+    db.exec("update tarefas set ancora_ifc=null where ancora_ifc is not null"),
+  );
+  await assert.rejects(
+    db.query("update tarefas set obra_id=$1 where ancora_ifc is not null", [
+      id(2),
+    ]),
+  );
+  await db.exec(
+    "update tarefas set titulo='Edicao' where ancora_ifc is not null",
+  );
+  await usuario(5);
+  await assert.rejects(criar(12, [a.guid]));
+  await usuario(3);
   await insert(a);
+  const aprovar = (origens, destino = a.item_id) =>
+    db.query(
+      `
+    insert into ifc_quantitativos(obra_id,orcamento_id,versao,sha,servico,item_id,composicao_id,
+      composicao_versao,origens,quantidade,unidade,memoria)
+    values ($1,$2,1,$3,'elemento',$4,$5,$6,$7::jsonb,999,'CX','{}') returning *`,
+      [
+        a.obra_id,
+        a.orcamento_id,
+        a.sha,
+        destino,
+        a.composicao_id,
+        ver,
+        JSON.stringify(origens),
+      ],
+    );
+  const origem = { [a.guid]: 1 };
+  await assert.rejects(aprovar({ ...origem, ["2".repeat(22)]: 1 }));
+  await assert.rejects(aprovar(origem, id(12)));
+  await assert.rejects(aprovar({ [a.guid]: 2 }));
+  await usuario(4);
+  await assert.rejects(aprovar(origem));
+  await db.exec("reset role;update composicoes set unidade='m'");
+  await usuario(3);
+  await assert.rejects(aprovar(origem));
+  await db.exec("reset role;update composicoes set unidade='und.'");
+  await usuario(3);
+  const registro = (await aprovar(origem)).rows[0];
+  assert.equal(registro.autor_id, id(3));
+  assert.equal(Number(registro.quantidade), 1);
+  assert.equal(registro.unidade, "UN");
+  assert.equal(registro.memoria.recursos[0].necessidade, 2.5);
+  assert.equal(registro.memoria.pecas[0].formula, "1 UN");
+  await assert.rejects(aprovar(origem), (e) => e.code === "23505");
+  await assert.rejects(db.exec("update ifc_quantitativos set quantidade=5"));
+  await assert.rejects(db.exec("delete from ifc_quantitativos"));
+  await usuario(5);
+  assert.equal(
+    (await db.query("select * from ifc_quantitativos")).rows.length,
+    0,
+  );
+  await db.exec("reset role;update composicao_componentes set quantidade=4");
+  await usuario(3);
+  assert.equal(
+    (await db.query("select memoria from ifc_quantitativos")).rows[0].memoria
+      .recursos[0].necessidade,
+    2.5,
+  );
+  assert.equal(
+    Number(
+      (await db.query("select quantidade from orcamento_itens")).rows[0]
+        .quantidade,
+    ),
+    4,
+  );
   await assert.rejects(insert(a), (e) => e.code === "23505");
   assert.equal((await select())[0].autor_id, id(3));
   assert.equal(Number((await select())[0].preco), 10);
@@ -167,6 +286,13 @@ try {
     0,
   );
   await insert({ ...a, sequencia: 3 });
+  await usuario(3);
+  await assert.rejects(aprovar({ [a.guid]: 2 }));
+  await insert({ ...a, guid: "2".repeat(22), quantidade: 2 });
+  await assert.rejects(aprovar({ [a.guid]: 1, ["2".repeat(22)]: 1 }));
+  const novo = (await aprovar({ [a.guid]: 3, ["2".repeat(22)]: 1 })).rows[0];
+  assert.equal(Number(novo.quantidade), 3);
+  assert.equal(novo.memoria.recursos[0].necessidade, 12);
   await db.exec(
     "reset role; update composicoes set atualizado_em='2026-12-14T12:00:00Z'",
   );
@@ -185,11 +311,12 @@ try {
   await usuario(4);
   assert.equal((await select()).length, 0);
   assert.equal(
-    (await db.query("select * from ifc_associacoes")).rows.length,
+    (await db.query("select * from ifc_associacoes where guid=$1", [a.guid]))
+      .rows.length,
     5,
   );
   console.log(
-    "OK · RLS, autoria, atomicidade, concorrência, vínculo, status, duplicatas e versões",
+    "OK · tarefa IFC, aprovação, memória, RLS, autoria, atomicidade, concorrência, vínculo, status, duplicatas e versões",
   );
 } finally {
   await db.close();

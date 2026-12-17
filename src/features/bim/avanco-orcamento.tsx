@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
+import { MemoriaAprovada } from "@/features/bim/aprovar-quantitativo";
 import { RefreshCw } from "lucide-react";
 import { useVinculosIfc } from "@/features/bim/usar-vinculos-ifc";
 import {
@@ -69,7 +70,8 @@ export function AvancoOrcamento(props: {
     );
   if (!dados) return null;
   const grupos = resumoAvanco(dados.registros);
-  if (!grupos.length) return null;
+  const historico = dados.historico ?? [];
+  if (!grupos.length && !historico.length) return null;
   return (
     <section
       className="rounded-xl border border-emerald-200 bg-white p-4 shadow-sm"
@@ -92,11 +94,40 @@ export function AvancoOrcamento(props: {
         Projeção de tarefas concluídas sem reprovação. Não somar aos valores
         medidos ou pagos.
       </p>
+      {!!historico.length && (
+        <Ambiente resumo={"Histórico de aprovações · " + historico.length}>
+          {() => (
+            <div className="space-y-3 text-sm">
+              <p>
+                Inclui revisões anteriores. Para ver a quantidade vigente,
+                consulte o serviço abaixo.
+              </p>
+              {historico.map((h) => (
+                <MemoriaAprovada
+                  key={h.id}
+                  obra={props.obra}
+                  id={h.id}
+                  resumo={[
+                    "v" + h.versao,
+                    h.descricao,
+                    numero(h.quantidade) + " " + h.unidade,
+                    new Date(h.criado_em).toLocaleDateString("pt-BR"),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                />
+              ))}
+            </div>
+          )}
+        </Ambiente>
+      )}
       {grupos.slice(0, limite).map((g) => {
         const i = g.linha;
         const porcentagem =
           i.orcado && i.orcado > 0 ? (100 * g.concluido) / i.orcado : null;
         const un = i.unidade;
+        const aprovados = g.pecas.filter((p) => p.quantitativo);
+        const memorias = [...new Set(aprovados.map((p) => p.quantitativo!.id))];
         return (
           <details
             key={i.orcamento_id + i.item_id}
@@ -121,6 +152,13 @@ export function AvancoOrcamento(props: {
                 <span>
                   Vinculado {numero(g.vinculado)} {un}
                 </span>
+                {!!aprovados.length && (
+                  <span>
+                    Quantitativo aprovado ·{" "}
+                    {numero(aprovados.reduce((s, p) => s + p.quantidade, 0))}{" "}
+                    {un}
+                  </span>
+                )}
                 {porcentagem !== null && (
                   <span>
                     {porcentagem.toLocaleString("pt-BR", {
@@ -150,6 +188,9 @@ export function AvancoOrcamento(props: {
                 </p>
               )}
             </summary>
+            {memorias.map((id) => (
+              <MemoriaAprovada key={id} obra={props.obra} id={id} />
+            ))}
             <p className="my-2 text-xs">
               Do total projetado, {numero(g.aprovado)} {un} estão em tarefas
               aprovadas.

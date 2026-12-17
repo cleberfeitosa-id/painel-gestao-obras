@@ -1,5 +1,8 @@
 "use server";
 
+import { isDeepStrictEqual } from "node:util";
+import { pedidoTarefaIfc } from "@/features/bim/selecao-integrada";
+import { visualizadorAtivo } from "@/features/bim/disponibilidade";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -2529,4 +2532,52 @@ export async function excluirTag(tagId: string): Promise<Resultado> {
   revalidatePath("/tarefas/tags");
   revalidatePath("/tarefas");
   return {};
+}
+
+// A ancora faz parte do proprio INSERT. O id da tentativa sobrevive a uma
+// resposta perdida e nunca autoriza substituir uma tarefa preexistente.
+export async function criarTarefaIfc(entrada: unknown) {
+  const dados = pedidoTarefaIfc.safeParse(entrada);
+  if (!dados.success) return { erro: "Confira o título, o prazo e as peças da seleção." };
+  const p = dados.data;
+  const negado = { erro: "Sem acesso à criação de tarefas nesta obra." };
+  if (!visualizadorAtivo(p.obra)) return negado;
+  const cliente = await createClient();
+  const { data: { user } } = await cliente.auth.getUser();
+  if (!user || user.id !== p.usuario) return negado;
+  const [{ data: perfil }, { data: obra }] = await Promise.all([
+    cliente.from("perfis").select("ativo,papel").eq("id", user.id).single(),
+    cliente.from("obras").select("id").eq("id", p.obra).single(),
+  ]);
+  if (!perfil?.ativo || !eGestor(perfil.papel) || !obra) return negado;
+  if (p.responsavel) {
+    const { data } = await cliente.from("perfis").select("id").eq("id", p.responsavel).eq("ativo", true).single();
+    if (!data) return { erro: "Selecione um responsável ativo." };
+  }
+  const tarefa = {
+    id: p.id, obra_id: p.obra, criado_por: user.id, titulo: p.titulo,
+    descricao: p.descricao || null, prioridade: p.prioridade, prazo: p.prazo,
+    responsavel_id: p.responsavel, ancora_ifc: p.ancora,
+  };
+  const { error } = await cliente.from("tarefas").insert(tarefa);
+  if (error?.code === "23505") {
+    const { data } = await cliente.from("tarefas")
+      .select("id,obra_id,criado_por,titulo,descricao,prioridade,prazo,responsavel_id,ancora_ifc")
+      .eq("id", p.id).eq("criado_por", user.id).eq("obra_id", p.obra).maybeSingle();
+    if (!isDeepStrictEqual(data, tarefa)) return { erro: "A tentativa anterior já foi registrada com outros dados. Confira a tarefa na obra." };
+  } else if (error) {
+    return { erro: ["42703", "PGRST204"].includes(error.code)
+      ? "A criação de tarefas IFC aguarda a atualização do banco."
+      : "Não foi possível registrar a tarefa e as peças. Confira os dados." };
+  } else if (p.responsavel) {
+    try {
+      await enviarNotificacao(p.id, p.responsavel, tarefa);
+    } catch (falha) {
+      console.error("[tarefas] falha ao avisar responsavel IFC", falha);
+    }
+  }
+  revalidatePath("/tarefas");
+  revalidatePath("/painel");
+  revalidatePath("/obras/" + p.obra);
+  return { id: p.id };
 }

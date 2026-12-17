@@ -1,5 +1,6 @@
 "use client";
 
+import type { Retomada } from "@/features/bim/selecao-integrada";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   X,
@@ -35,6 +36,7 @@ import {
 
 type Props = Omit<FonteMemorial, "recorte"> & {
   inicial?: string;
+  tarefaCriada?: Retomada;
   escopo: string;
   itens: Elemento[];
   selecao: boolean;
@@ -439,6 +441,26 @@ function Revisao({ catalogo, ...props }: Props & { catalogo: CatalogoIfc }) {
               props.apontado?.exp,
             ])}
             grupo={g}
+            aprovacao={
+              equipe.dados
+                ? {
+                    obra: props.obra.id,
+                    orcamento: catalogo.atual.id,
+                    versao: catalogo.atual.versao,
+                    usuario: catalogo.usuario,
+                    revisao: catalogo.revisao,
+                    sha: props.sha,
+                    servico,
+                    financeiro: equipe.dados.financeiro,
+                    erro: equipe.dados.erroQuantitativos,
+                    tarefa: props.tarefaCriada,
+                    atualizar: async () => {
+                      equipe.avisarOutrasAbas();
+                      await equipe.atualizar();
+                    },
+                  }
+                : undefined
+            }
             tarefas={equipe.dados?.tarefas}
             atribuir={equipe.atribuir}
             expandido={n === 1}
