@@ -116,7 +116,10 @@ export default async function PlantasPage({
     ...new Set(
       plantas
         .map((planta) => planta.disciplina?.trim())
-        .filter((valor): valor is string => Boolean(valor)),
+        .filter(
+          (valor): valor is string =>
+            Boolean(valor) && valor !== "A classificar",
+        ),
     ),
   ].sort((a, b) => a.localeCompare(b, "pt-BR"));
   const opcoesSubdisciplinas = [
@@ -246,7 +249,10 @@ export default async function PlantasPage({
                                           titulo={planta.nome}
                                           original={planta.nomeOriginal}
                                           plantaId={planta.id}
-                                          disciplina={planta.disciplina}
+                                          disciplina={
+                                            porPlanta.get(planta.id)
+                                              ?.disciplina ?? null
+                                          }
                                           subdisciplina={planta.subdisciplina}
                                           opcoesDisciplinas={opcoesDisciplinas}
                                           opcoesSubdisciplinas={

@@ -97,7 +97,33 @@ export function tituloPlanta(nome: string) {
       return t;
     })
     .join(" ");
-  return titulo || nome;
+  // A descricao livre e o codigo da prancha podem designar o mesmo assunto.
+  // Preserve numeros e revisoes mesmo quando um termo por extenso se repete.
+  const exibicao = titulo
+    .replace(/ · e · /gi, " e ")
+    .replace(/ · sem · /gi, " sem ")
+    .replace(/ · (externas|completo|combinados)\b/gi, " $1")
+    .replace(/Projeto · Hidráulico/g, "Projeto hidráulico")
+    .replace(/Infraestrutura (Elétrica|Hidráulica|Dados)/g, (s) =>
+      s.toLocaleLowerCase("pt-BR").replace(/^i/, "I"),
+    )
+    .replace(/Subestacao-(\d+)/gi, "Subestação · $1")
+    .replace(/ · ar condicionado\b/gi, " · Ar-condicionado")
+    .replace(
+      /Iluminação externa( Atualizada)? · Iluminação externa/gi,
+      (_, atualizada) =>
+        atualizada ? "Iluminação externa atualizada" : "Iluminação externa",
+    )
+    .replace(
+      /Infraestrutura hidráulica · Hidráulica · /gi,
+      "Infraestrutura hidráulica · ",
+    )
+    .replace(
+      /Infraestrutura de dados · Compatibilização · Dados /gi,
+      "Compatibilização · Dados ",
+    )
+    .trim();
+  return exibicao || nome;
 }
 
 // A classificacao proposta nunca sobrescreve o cadastro nem o PDF.

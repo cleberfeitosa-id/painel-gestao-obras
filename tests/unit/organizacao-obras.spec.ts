@@ -31,6 +31,24 @@ test("padroniza titulos, preserva as referencias e prioriza as pastas manuais", 
     tituloPlanta("Infraestrutura elétrica - CR24_HVU_PE_ELE_ALIM_02_assinado"),
   ).toContain("Alimentação · 02");
 });
+test("mantem a revisao sem repetir o assunto da prancha ou separar conectivos", () => {
+  expect(
+    tituloPlanta(
+      "Infraestrutura elétrica - ILEX - JN24_BLOCO_O_PE_ELE_ILEX_R1-F1",
+    ),
+  ).toBe("Infraestrutura elétrica · Iluminação externa · R1-F1");
+  expect(tituloPlanta("ILEX Atualizada - JN24_BLOCO_O_PE_ELE_ILEX_R2-F1")).toBe(
+    "Iluminação externa atualizada · R2-F1",
+  );
+  expect(
+    tituloPlanta(
+      "Infraestrutura Hidráulica - CR24_HVU_PE_CIV_HID_01-03_assinado",
+    ),
+  ).toBe("Infraestrutura hidráulica · 01-03");
+  expect(tituloPlanta("Compatibilizacao_Dados_e_Forca")).toBe(
+    "Compatibilização · Dados e Força",
+  );
+});
 test("duas rampas ficam distintas sem inventar uma disciplina ou alterar outra obra", () => {
   const p = { id: "a11111", obra_id: "b", nome: "Rampa", disciplina: null };
   const [a, b, c] = apresentarPlantas([
