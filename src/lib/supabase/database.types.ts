@@ -6,6 +6,19 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[]
 
+export type SaldoInsumoIfc = {
+  obra_id:string; orcamento_id:string; orcamento:string; versao:number; item_id:string; item:string|null;
+  servico:string|null; descricao:string|null; unidade_servico:string; contratado:number;
+  composicao_id:string; composicao:string; codigo_composicao:string|null; componente_id:string;
+  codigo:string|null; nome:string; unidade:string; categoria:"material"|"mao_de_obra"|"equipamento"|"outro";
+  aprovado:number; lotes:number; coeficiente:number; custo_unitario:number;
+  necessario:number; comprado:number; documentado:number; valor:number; saldo:number;
+}
+type LinhaFiscalCompra = {
+  compra_item_id:string; obra_id:string; chave:string; linha:number; hash_xml:string;
+  emitente:string; emissao:string; produto:Json; autor_id:string; criado_em:string;
+}
+
 type QuantitativoAprovadoIfc = {
   id:string; obra_id:string; orcamento_id:string; versao:number; sha:string;
   servico:string; item_id:string; composicao_id:string; composicao_versao:string;
@@ -70,6 +83,12 @@ export type Database = {
           { foreignKeyName: "rdo_historico_rdo_id_fkey"; columns: ["rdo_id"]; isOneToOne: false; referencedRelation: "rdos"; referencedColumns: ["id"] },
           { foreignKeyName: "rdo_historico_obra_id_fkey"; columns: ["obra_id"]; isOneToOne: false; referencedRelation: "obras"; referencedColumns: ["id"] },
         ]
+      }
+      compra_nfe_linhas: {
+        Row: LinhaFiscalCompra
+        Insert: Omit<LinhaFiscalCompra,"autor_id"|"criado_em">
+        Update: never
+        Relationships: []
       }
       compras: {
         Row: { id: string; obra_id: string; fornecedor: string | null; documento: string | null; data_compra: string; observacao: string | null; criado_por: string | null; criado_em: string; atualizado_em: string }
@@ -1815,6 +1834,10 @@ export type Database = {
       }
     }
     Views: {
+      ifc_saldo_insumos: {
+        Row: SaldoInsumoIfc
+        Relationships: []
+      }
       ifc_associacoes_atuais: {
         Row: EventoAssociacaoIfc & {
           autor:string|null; tarefa:string|null; status:StatusTarefa|null; aprovacao:AprovacaoTarefa|null;
@@ -1825,6 +1848,10 @@ export type Database = {
       }
     }
       Functions: {
+      registrar_compra_integrada: {
+        Args: { p_obra: string; p_dados: Json }
+        Returns: string
+      }
       importar_huv_crato: {
         Args: { p_chave_importacao: string; p_composicoes: Json; p_hash_pacote: string; p_obra_id: string; p_orcamento: Json; p_referencias: Json }
         Returns: Json

@@ -1,3 +1,4 @@
+import { SaldoModelo } from "@/components/compras/saldo-servico";
 import { useState } from "react";
 import {
   aprovarQuantitativoIfc,
@@ -178,6 +179,13 @@ export function AprovarQuantitativo({
         <button onClick={() => atribuir(parcelas, t.id)}>
           Conferir e vincular à tarefa · {t.titulo}
         </button>
+      )}
+      {ctx.financeiro && ids.length > 0 && parcelas[0]?.linha && (
+        <SaldoModelo
+          key={assinatura}
+          obra={ctx.obra}
+          item={parcelas[0].linha.id}
+        />
       )}
       {ids.map((id) => (
         <MemoriaAprovada key={id} obra={ctx.obra} id={id} />

@@ -188,6 +188,14 @@ export function AvancoOrcamento(props: {
                 </p>
               )}
             </summary>
+            {memorias.length > 0 && i.preco != null && i.item_id && (
+              <Link
+                className="my-2 inline-block text-azul-700 underline"
+                href={`/obras/${props.obra}/compras?servico=${i.item_id}`}
+              >
+                Insumos, compras e saldo do serviço
+              </Link>
+            )}
             {memorias.map((id) => (
               <MemoriaAprovada key={id} obra={props.obra} id={id} />
             ))}
