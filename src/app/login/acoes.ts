@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { destinoLogin } from "@/lib/destino-login";
 import { urlPublicaApp } from "@/lib/url-app";
 
 function traduzirErro(mensagem: string): string {
@@ -25,7 +26,7 @@ export async function entrar(
 ): Promise<{ erro?: string }> {
   const email = String(formData.get("email") ?? "").trim();
   const senha = String(formData.get("senha") ?? "");
-  const redirecionar = String(formData.get("redirecionar") ?? "/painel");
+  const redirecionar = destinoLogin(formData.get("redirecionar"));
 
   if (!email || !senha) {
     return { erro: "Preencha todos os campos obrigatorios." };

@@ -6,12 +6,27 @@ import { useSearchParams } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { entrar, solicitarRecuperacao } from "./acoes";
 import { Botao, Campo, LogoAplicacao } from "@/components/ui";
+import { destinoLogin } from "@/lib/destino-login";
+
+async function entrarComDestino(estado: { erro?: string }, dados: FormData) {
+  // O navegador preserva o fragmento no login, mas nao o envia ao proxy.
+  const destino = destinoLogin(dados.get("redirecionar"));
+  const { hash } = window.location;
+  if (
+    /^\/obras\/[\w-]+\/compras(?:\?|$)/.test(destino) &&
+    !destino.includes("#") &&
+    /^#compra-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(hash)
+  ) {
+    dados.set("redirecionar", destino + hash);
+  }
+  return entrar(estado, dados);
+}
 
 function FormularioLogin() {
   const searchParams = useSearchParams();
-  const redirecionar = searchParams.get("redirecionar") ?? "/painel";
+  const redirecionar = destinoLogin(searchParams.get("redirecionar"));
 
-  const [estado, enviar, submetendo] = useActionState(entrar, {});
+  const [estado, enviar, submetendo] = useActionState(entrarComDestino, {});
   const [estadoRecuperacao, enviarRecuperacao, recuperando] = useActionState(
     solicitarRecuperacao,
     {},
