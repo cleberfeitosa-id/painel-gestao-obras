@@ -1,4 +1,9 @@
 "use client";
+import {
+  corDisciplina,
+  posicaoDisciplina,
+  type DisciplinaIfc,
+} from "@/features/bim/disciplinas";
 import type { Ajuste } from "@/features/bim/compatibilizacao";
 import {
   calcularReferencias,
@@ -24,28 +29,80 @@ const campos = {
 const chaves = Object.keys(campos) as (keyof Ajuste)[];
 
 export default function Comparacao({
-  par,
-  chave,
-  compartilhado,
+  disciplinas,
+  escopo,
   salvar,
   fechar,
 }: {
-  par: [File, File];
-  chave: string;
-  compartilhado: Ajuste | null;
-  salvar?: (a: Ajuste) => Promise<boolean>;
+  disciplinas: DisciplinaIfc[];
+  escopo: string;
+  salvar?: (indice: number, ajuste: Ajuste) => Promise<boolean>;
   fechar: () => void;
 }) {
   const [gravando, gravar] = useState(false);
-  const [ajuste, ajustar] = useState(() => {
-    if (compartilhado) return compartilhado;
+  const [ativa, selecionar] = useState(1);
+  const [visiveis, mostrar] = useState(() => disciplinas.map(() => true));
+  const [contornos, alternarContorno] = useState(() =>
+    disciplinas.map(() => false),
+  );
+  const [salvos, registrar] = useState(() => disciplinas.map((d) => d.salvo));
+  const [ajustes, atualizar] = useState<Ajuste[]>(() =>
+    disciplinas.map((d, i) => {
+      if (!i) return inicial;
+      if (d.salvo) return d.salvo;
+      try {
+        const chave = [
+          "ifc-comparacao",
+          escopo,
+          disciplinas[0].hash,
+          d.hash,
+        ].join(":");
+        const salvo = JSON.parse(localStorage.getItem(chave) ?? "null");
+        if (salvo && chaves.every((k) => Number.isFinite(salvo[k])))
+          return salvo as Ajuste;
+      } catch {}
+      return inicial;
+    }),
+  );
+  const [corte, definirCorte] = useState(ajustes[1].corte);
+  const ajuste = useMemo(
+    () => ({ ...ajustes[ativa], corte }),
+    [ajustes, ativa, corte],
+  );
+  const compartilhado = salvos[ativa];
+  function ajustar(valor: Ajuste) {
+    definirCorte(valor.corte);
+    atualizar((atuais) => atuais.map((a, i) => (i === ativa ? valor : a)));
+  }
+  const pendentes = disciplinas.flatMap((_, i) =>
+    i && (!salvos[i] || chaves.some((k) => salvos[i]?.[k] !== ajustes[i][k]))
+      ? [i]
+      : [],
+  );
+  async function salvarAjustes() {
+    if (!salvar) return;
+    gravar(true);
+    avisar("");
+    const falhas: string[] = [];
     try {
-      const salvo = JSON.parse(localStorage.getItem(chave) ?? "null");
-      if (salvo && chaves.every((k) => Number.isFinite(salvo[k])))
-        return salvo as Ajuste;
-    } catch {}
-    return inicial;
-  });
+      for (const i of pendentes) {
+        try {
+          const valor = ajustes[i];
+          if (!(await salvar(i, valor))) throw Error();
+          registrar((atuais) => atuais.map((a, j) => (j === i ? valor : a)));
+        } catch {
+          falhas.push(disciplinas[i].arquivo.name);
+        }
+      }
+      avisar(
+        falhas.length
+          ? "Falha ao salvar: " + falhas.join(", ")
+          : "Ajustes salvos para a equipe da obra.",
+      );
+    } finally {
+      gravar(false);
+    }
+  }
   const [planta, mudar] = useState(true);
   const [cortar, recortar] = useState(true);
   const [opacidade, alterar] = useState(0.45);
@@ -59,7 +116,12 @@ export default function Comparacao({
   const area = useRef<HTMLDivElement>(null);
   const aplicar = useRef<
     (
-      a: Ajuste,
+      ajustes: Ajuste[],
+      ativa: number,
+      visiveis: boolean[],
+      contornos: boolean[],
+      corte: number,
+      previa: Ajuste | undefined,
       planta: boolean,
       cortar: boolean,
       opacidade: number,
@@ -70,17 +132,20 @@ export default function Comparacao({
     const alvo = area.current!;
     let ativo = true;
     const cena = new T.Scene();
-    const contorno = new T.LineSegments(
-      new T.BufferGeometry(),
-      new T.LineBasicMaterial({
-        color: 0x32495e,
-        transparent: true,
-        depthTest: false,
-        depthWrite: false,
-      }),
-    );
-    cena.add(contorno);
-    let corteAnterior = "";
+    const linhas = disciplinas.map(() => {
+      const contorno = new T.LineSegments(
+        new T.BufferGeometry(),
+        new T.LineBasicMaterial({
+          color: 0x32495e,
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+        }),
+      );
+      cena.add(contorno);
+      return contorno;
+    });
+    const alturas: number[] = [];
     const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.01, 100000);
     const tela = new T.WebGLRenderer({ antialias: true });
     tela.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -135,12 +200,24 @@ export default function Comparacao({
     observer.observe(alvo);
     controle.addEventListener("change", desenhar);
     let vista = "";
-    aplicar.current = (a, planta, cortar, opacidade, pontos) => {
-      if (modelos.length !== 2) return;
-      const [base, movel] = modelos;
+    aplicar.current = (
+      ajustes,
+      ativa,
+      visiveis,
+      contornos,
+      corte,
+      previa,
+      planta,
+      cortar,
+      opacidade,
+      pontos,
+    ) => {
+      if (modelos.length !== disciplinas.length) return;
+      const base = modelos[0],
+        movel = modelos[ativa];
       const isolado =
         pontos && pontos.length < 4 ? (pontos.length < 2 ? base : movel) : null;
-      const altura = isolado === movel ? a.corte - a.z : a.corte;
+      const altura = isolado === movel ? corte - ajustes[ativa].z : corte;
       primeiro = pontos && pontos.length % 2 === 1 ? pontos.at(-1) : undefined;
       selecao.configurar(
         isolado && pontos
@@ -153,48 +230,62 @@ export default function Comparacao({
           : null,
         pontos?.slice(0, 2) ?? [],
       );
-      movel.visible = isolado !== base;
-      if (isolado) {
-        movel.position.set(0, 0, 0);
-        movel.rotation.y = 0;
-        opacidade = isolado === base ? 1 : 0;
-      } else {
-        movel.position.set(a.x, a.z, -a.y);
-        movel.rotation.y = T.MathUtils.degToRad(a.giro);
-      }
-      base.material.opacity = opacidade;
-      base.visible = opacidade > 0;
+      if (isolado === base) opacidade = 1;
+      if (previa && opacidade === 0) opacidade = 0.45;
       plano.constant = altura;
-      inferior.constant = 0.2 - a.corte;
-      base.material.clippingPlanes = cortar
-        ? planta
-          ? [plano, inferior]
-          : [plano]
-        : [];
-      movel.material.clippingPlanes = cortar ? [plano] : [];
-      movel.material.depthTest = !!isolado || opacidade === 1;
-      movel.renderOrder = 2;
-      const alvoCorte = isolado ?? base;
-      contorno.renderOrder = isolado ? 3 : 1;
-      const chaveCorte = alvoCorte.id + ":" + altura;
-      contorno.visible = planta && cortar && alvoCorte.visible;
-      contorno.material.color.setHex(alvoCorte === base ? 0x32495e : 0x9e3104);
-      contorno.material.opacity = isolado ? 1 : Math.min(1, opacidade * 2);
-      if (contorno.visible && corteAnterior !== chaveCorte) {
-        const g = alvoCorte.geometry;
-        const pontos = linhasCorte(
-          g.getAttribute("position").array,
-          g.index!.array,
-          altura,
+      inferior.constant = 0.2 - corte;
+      modelos.forEach((objeto, i) => {
+        const { visivel, ajuste } = posicaoDisciplina(
+          i,
+          ativa,
+          ajustes,
+          visiveis,
+          pontos?.length ?? null,
+          previa,
         );
-        contorno.geometry.dispose();
-        contorno.geometry = new T.BufferGeometry();
-        contorno.geometry.setAttribute(
-          "position",
-          new T.BufferAttribute(pontos, 3),
-        );
-        corteAnterior = chaveCorte;
-      }
+        objeto.visible = visivel && (i !== 0 || opacidade > 0);
+        objeto.position.set(ajuste?.x ?? 0, ajuste?.z ?? 0, -(ajuste?.y ?? 0));
+        objeto.rotation.y = T.MathUtils.degToRad(ajuste?.giro ?? 0);
+        objeto.material.opacity = i === 0 ? opacidade : 1;
+        objeto.material.clippingPlanes = cortar
+          ? i === 0 && planta
+            ? [plano, inferior]
+            : [plano]
+          : [];
+        objeto.material.depthTest = i === 0 || !!isolado || opacidade === 1;
+        objeto.renderOrder =
+          i === 0 ? 0 : i === ativa ? disciplinas.length + 1 : i + 1;
+        const contorno = linhas[i];
+        const apenasLinhas = planta && cortar && !isolado && contornos[i];
+        contorno.visible =
+          planta &&
+          cortar &&
+          objeto.visible &&
+          (!!isolado || i === 0 || apenasLinhas);
+        if (apenasLinhas) objeto.visible = false;
+        if (!contorno.visible) return;
+        contorno.position.copy(objeto.position);
+        contorno.rotation.copy(objeto.rotation);
+        contorno.renderOrder = isolado ? disciplinas.length + 2 : 1;
+        contorno.material.color.set(i === 0 ? "#32495e" : corDisciplina(i));
+        contorno.material.opacity = i === 0 ? Math.min(1, opacidade * 2) : 1;
+        const alturaLocal = altura - objeto.position.y;
+        if (alturas[i] !== alturaLocal) {
+          const g = objeto.geometry;
+          const vertices = linhasCorte(
+            g.getAttribute("position").array,
+            g.index!.array,
+            alturaLocal,
+          );
+          contorno.geometry.dispose();
+          contorno.geometry = new T.BufferGeometry();
+          contorno.geometry.setAttribute(
+            "position",
+            new T.BufferAttribute(vertices, 3),
+          );
+          alturas[i] = alturaLocal;
+        }
+      });
       const proxima = String(planta) + ":" + (isolado?.id ?? "par");
       if (vista !== proxima) {
         vista = proxima;
@@ -218,26 +309,30 @@ export default function Comparacao({
       desenhar();
     };
     function carregar(i: number) {
-      informar("Lendo " + par[i].name + "…");
+      informar("Lendo " + disciplinas[i].arquivo.name + "…");
       const leitor = new Worker(
         new URL("./leitor-comparacao.ts", import.meta.url),
       );
       worker = leitor;
       leitor.onerror = () => {
         leitor.terminate();
-        if (ativo) informar("Falha ao processar " + par[i].name);
+        if (ativo)
+          informar("Falha ao processar " + disciplinas[i].arquivo.name);
       };
       leitor.onmessage = ({
         data,
       }: MessageEvent<ReturnType<typeof juntarMalhas> | null>) => {
         leitor.terminate();
         if (!ativo) return;
-        if (!data) return informar("Sem geometria legível em " + par[i].name);
+        if (!data)
+          return informar(
+            "Sem geometria legível em " + disciplinas[i].arquivo.name,
+          );
         const g = new T.BufferGeometry();
         g.setAttribute("position", new T.BufferAttribute(data.posicoes, 3));
         g.setIndex(new T.BufferAttribute(data.indices, 1));
         const material = new T.MeshStandardMaterial({
-          color: i ? 0xff5800 : 0x435f75,
+          color: corDisciplina(i),
           flatShading: true,
           side: T.DoubleSide,
           transparent: true,
@@ -246,10 +341,10 @@ export default function Comparacao({
         const objeto = new T.Mesh(g, material);
         cena.add(objeto);
         modelos.push(objeto);
-        if (!i) carregar(1);
+        if (i + 1 < disciplinas.length) carregar(i + 1);
         else informar("");
       };
-      leitor.postMessage(par[i]);
+      leitor.postMessage(disciplinas[i].arquivo);
     }
     carregar(0);
     return () => {
@@ -262,22 +357,41 @@ export default function Comparacao({
         m.geometry.dispose();
         m.material.dispose();
       }
-      contorno.geometry.dispose();
-      contorno.material.dispose();
+      for (const contorno of linhas) {
+        contorno.geometry.dispose();
+        contorno.material.dispose();
+      }
       tela.dispose();
       tela.domElement.remove();
     };
-  }, [par]);
+  }, [disciplinas]);
   useEffect(() => {
     if (!estado)
       aplicar.current(
-        previa?.ajuste ?? ajuste,
+        ajustes,
+        ativa,
+        visiveis,
+        contornos,
+        corte,
+        previa?.ajuste,
         planta,
         cortar,
         opacidade,
         pontos,
       );
-  }, [estado, ajuste, planta, cortar, opacidade, pontos, previa?.ajuste]);
+  }, [
+    estado,
+    ajustes,
+    ativa,
+    visiveis,
+    contornos,
+    corte,
+    planta,
+    cortar,
+    opacidade,
+    pontos,
+    previa?.ajuste,
+  ]);
   return (
     <>
       <div className="cena" ref={area} />
@@ -286,8 +400,39 @@ export default function Comparacao({
           ← Modelos da obra
         </button>
         <strong>Compatibilização visual</strong>
-        <small>Base · {par[0].name}</small>
-        <small style={{ color: "#a33e09" }}>Laranja · {par[1].name}</small>
+        {!estado && !pontos && (
+          <fieldset className="camadas-ifc" disabled={gravando}>
+            <legend>Visibilidade por IFC</legend>
+            {disciplinas.map((d, i) => (
+              <label key={d.hash}>
+                <input
+                  type="checkbox"
+                  aria-label={"Mostrar " + d.arquivo.name}
+                  checked={visiveis[i]}
+                  onChange={() => {
+                    mostrar((atuais) =>
+                      atuais.map((v, j) => (i === j ? !v : v)),
+                    );
+                  }}
+                />
+                <span style={{ backgroundColor: corDisciplina(i) }} />
+                <span>
+                  {i === 0 ? "Base · " : ""}
+                  {d.arquivo.name}
+                  {planta && cortar && contornos[i] && (
+                    <small>Só contornos</small>
+                  )}
+                  {i > 0 && pendentes.includes(i) && salvar ? (
+                    <small>Sem salvar</small>
+                  ) : null}
+                </span>
+              </label>
+            ))}
+            {!visiveis.some(Boolean) && (
+              <small>Ative um IFC para exibi-lo.</small>
+            )}
+          </fieldset>
+        )}
         {estado ? (
           <p role="status">{estado}</p>
         ) : pontos ? (
@@ -318,6 +463,10 @@ export default function Comparacao({
                   className="primario"
                   onClick={() => {
                     ajustar(previa.ajuste);
+                    mostrar((atuais) =>
+                      atuais.map((v, i) => i === ativa || i === 0 || v),
+                    );
+                    if (!opacidade) alterar(0.45);
                     definirPontos(null);
                     avisar(
                       salvar
@@ -334,7 +483,7 @@ export default function Comparacao({
                 <strong role="status">
                   {pontos.length + 1} de 4 · Marque{" "}
                   {pontos.length % 2 === 0 ? "A" : "B"} em{" "}
-                  {par[pontos.length < 2 ? 0 : 1].name}
+                  {disciplinas[pontos.length < 2 ? 0 : ativa].arquivo.name}
                 </strong>
                 <small>
                   {pontos.length < 2
@@ -385,6 +534,40 @@ export default function Comparacao({
                 3D
               </button>
             </div>
+            <label className="ativa-ifc">
+              Ajustar em relação à base
+              <select
+                disabled={gravando}
+                value={ativa}
+                onChange={(e) => {
+                  const indice = Number(e.target.value);
+                  selecionar(indice);
+                  avisar("");
+                }}
+              >
+                {disciplinas.map((d, i) =>
+                  i > 0 ? (
+                    <option value={i} key={d.hash}>
+                      {d.arquivo.name}
+                    </option>
+                  ) : null,
+                )}
+              </select>
+            </label>
+            {planta && cortar && (
+              <label>
+                Só contornos do IFC selecionado
+                <input
+                  type="checkbox"
+                  checked={contornos[ativa]}
+                  onChange={() =>
+                    alternarContorno((atuais) =>
+                      atuais.map((v, i) => (i === ativa ? !v : v)),
+                    )
+                  }
+                />
+              </label>
+            )}
             <button
               className="primario"
               disabled={gravando}
@@ -421,8 +604,8 @@ export default function Comparacao({
             </label>
             {planta && cortar && (
               <small>
-                A base mostra uma faixa de 20 cm abaixo do corte. O modelo
-                laranja aparece até a altura do corte.
+                A base mostra uma faixa de 20 cm abaixo do corte. Os demais IFCs
+                aparecem até a altura do corte.
               </small>
             )}
             {opacidade < 1 && (
@@ -447,7 +630,7 @@ export default function Comparacao({
               </label>
             ))}
             <small>
-              O giro ocorre na origem do modelo laranja antes do deslocamento.
+              O giro ocorre na origem do IFC selecionado antes do deslocamento.
               Os IFCs originais são preservados.
             </small>
             <div>
@@ -474,27 +657,14 @@ export default function Comparacao({
               {salvar && (
                 <button
                   className="primario"
-                  disabled={gravando}
-                  onClick={async () => {
-                    gravar(true);
-                    avisar("");
-                    try {
-                      if (!(await salvar(ajuste))) throw Error();
-                      avisar("Ajuste salvo para a equipe da obra.");
-                    } catch {
-                      avisar(
-                        "Não foi possível salvar na obra. Tente novamente.",
-                      );
-                    } finally {
-                      gravar(false);
-                    }
-                  }}
+                  disabled={gravando || !pendentes.length}
+                  onClick={salvarAjustes}
                 >
                   {gravando
                     ? "Salvando…"
-                    : compartilhado
-                      ? "Atualizar ajuste da obra"
-                      : "Salvar ajuste na obra"}
+                    : pendentes.length
+                      ? "Salvar ajustes na obra (" + pendentes.length + ")"
+                      : "Ajustes salvos"}
                 </button>
               )}
               {!salvar && (

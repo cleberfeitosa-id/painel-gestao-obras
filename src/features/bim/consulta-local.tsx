@@ -5,7 +5,7 @@ import {
   PARTE_IFC,
   type ModeloIfc,
 } from "@/features/bim/arquivo-ifc";
-import type { Ajuste, ParIfc } from "@/features/bim/compatibilizacao";
+import { agruparPorBase, type DisciplinaIfc } from "@/features/bim/disciplinas";
 import { formatarTamanho } from "@/lib/utils";
 import {
   abrirModelo,
@@ -55,13 +55,13 @@ export default function ConsultaLocal({
   const [progresso, informar] = useState("");
   const modelo = modelos[posicao];
 
-  const [outro, escolherOutro] = useState("");
+  const [selecionados, selecionarIfcs] = useState<string[]>([]);
   const [pares, definirPares] = useState(nuvem?.pares ?? []);
-  const [compartilhado, definirAjuste] = useState<Ajuste | null>(null);
-  const [par, comparar] = useState<[File, File]>();
-  const secundario = modelos.find(
-    (m) => m.hash === outro && m.hash !== modelo?.hash,
-  );
+  const [disciplinas, comparar] = useState<DisciplinaIfc[]>();
+  const unicos = Array.from(new Map(modelos.map((m) => [m.hash, m])).values());
+  const opcoes = unicos.filter((m) => m.hash !== modelo?.hash);
+  const marcados = opcoes.filter((m) => selecionados.includes(m.hash));
+  const grupos = agruparPorBase(pares);
   async function baixar(origem: ModeloIfc) {
     const urls = await abrirModelo(obra.id, origem);
     if (!urls) throw Error();
@@ -85,28 +85,32 @@ export default function ConsultaLocal({
       throw Error();
     return arquivo;
   }
-  async function sobrepor(salvo?: ParIfc) {
-    const base = salvo ? modelos.find((m) => m.hash === salvo.base) : modelo;
-    const movel = salvo
-      ? modelos.find((m) => m.hash === salvo.movel)
-      : secundario;
-    if (!base || !movel) return;
+  async function sobrepor(grupo?: { base: string; moveis: string[] }) {
+    const base = grupo ? unicos.find((m) => m.hash === grupo.base) : modelo;
+    const moveis = grupo
+      ? unicos.filter((m) => grupo.moveis.includes(m.hash))
+      : marcados;
+    if (!base || !moveis.length) return;
     aguardar(true);
     avisar("");
     try {
-      const ajuste = await lerCompatibilizacao(obra.id, {
-        base: base.hash,
-        movel: movel.hash,
-      });
-      if (salvo && !ajuste) throw Error();
-      const arquivos: [File, File] = [await baixar(base), await baixar(movel)];
+      const camadas: DisciplinaIfc[] = [
+        { arquivo: await baixar(base), hash: base.hash, salvo: null },
+      ];
+      for (const movel of moveis) {
+        const salvo = await lerCompatibilizacao(obra.id, {
+          base: base.hash,
+          movel: movel.hash,
+        });
+        if (grupo && !salvo) throw Error();
+        camadas.push({ arquivo: await baixar(movel), hash: movel.hash, salvo });
+      }
       escolher(modelos.indexOf(base));
-      escolherOutro(movel.hash);
-      definirAjuste(ajuste);
-      comparar(arquivos);
+      selecionarIfcs(moveis.map((m) => m.hash));
+      comparar(camadas);
     } catch {
       avisar(
-        "Falha ao abrir os modelos ou o ajuste da obra. Atualize a página e tente novamente.",
+        "Falha ao abrir os modelos ou ajustes da obra. Atualize a página e tente novamente.",
       );
     } finally {
       aguardar(false);
@@ -218,19 +222,21 @@ export default function ConsultaLocal({
       aguardar(false);
     }
   }
-  if (par && modelo && secundario)
+  if (disciplinas)
     return (
       <section className="inspecao-ifc">
         <Comparacao
-          par={par}
-          compartilhado={compartilhado}
+          disciplinas={disciplinas}
+          escopo={escopo}
           salvar={
             nuvem?.podeEnviar
-              ? async (ajuste) => {
-                  const item = { base: modelo.hash, movel: secundario.hash };
+              ? async (indice, ajuste) => {
+                  const item = {
+                    base: disciplinas[0].hash,
+                    movel: disciplinas[indice].hash,
+                  };
                   if (!(await salvarCompatibilizacao(obra.id, item, ajuste)))
                     return false;
-                  definirAjuste(ajuste);
                   definirPares((atuais) => [
                     item,
                     ...atuais.filter(
@@ -241,9 +247,6 @@ export default function ConsultaLocal({
                 }
               : undefined
           }
-          chave={["ifc-comparacao", escopo, modelo.hash, secundario.hash].join(
-            ":",
-          )}
           fechar={() => comparar(undefined)}
         />
       </section>
@@ -340,15 +343,17 @@ export default function ConsultaLocal({
           {pares.length > 0 && (
             <>
               <strong>Compatibilizações da obra</strong>
-              {pares.map((p) => (
+              {grupos.map((p) => (
                 <button
                   className="primario"
-                  key={p.base + p.movel}
+                  key={p.base}
                   disabled={busy}
                   onClick={() => sobrepor(p)}
                 >
                   Abrir {modelos.find((m) => m.hash === p.base)?.nome} +{" "}
-                  {modelos.find((m) => m.hash === p.movel)?.nome}
+                  {p.moveis.length === 1
+                    ? unicos.find((m) => m.hash === p.moveis[0])?.nome
+                    : p.moveis.length + " disciplinas"}
                 </button>
               ))}
             </>
@@ -361,6 +366,7 @@ export default function ConsultaLocal({
                 value={posicao}
                 onChange={(e) => {
                   escolher(Number(e.target.value));
+                  selecionarIfcs([]);
                   avisar("");
                 }}
               >
@@ -382,31 +388,50 @@ export default function ConsultaLocal({
               </button>
             </>
           )}
-          {modelos.some((m) => m.hash !== modelo?.hash) && (
+          {opcoes.length > 0 && (
             <>
-              <label htmlFor="sobrepor">
-                Comparar com o IFC selecionado acima
-              </label>
-              <select
-                id="sobrepor"
-                disabled={busy}
-                value={secundario?.hash ?? ""}
-                onChange={(e) => escolherOutro(e.target.value)}
+              <fieldset className="lista-ifcs" disabled={busy}>
+                <legend>Sobrepor à base selecionada acima</legend>
+                {opcoes.map((m) => (
+                  <label key={m.hash}>
+                    <input
+                      type="checkbox"
+                      checked={selecionados.includes(m.hash)}
+                      onChange={(e) => {
+                        const incluir = e.target.checked;
+                        selecionarIfcs((atuais) =>
+                          incluir
+                            ? [...atuais, m.hash]
+                            : atuais.filter((h) => h !== m.hash),
+                        );
+                      }}
+                    />
+                    <span>
+                      {m.nome}
+                      <small>
+                        {formatarTamanho(m.tamanho)} ·{" "}
+                        {new Date(m.criado).toLocaleString("pt-BR", {
+                          timeZone: "America/Fortaleza",
+                        })}
+                        {pares.some(
+                          (p) => p.base === modelo.hash && p.movel === m.hash,
+                        )
+                          ? " · Ajuste salvo"
+                          : ""}
+                      </small>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+              <button
+                className="primario"
+                disabled={busy || !marcados.length}
+                onClick={() => sobrepor()}
               >
-                <option value="">Escolha o segundo modelo</option>
-                {modelos
-                  .filter((m) => m.hash !== modelo.hash)
-                  .map((m) => (
-                    <option key={m.hash + m.nome} value={m.hash}>
-                      {m.nome} · {formatarTamanho(m.tamanho)} ·{" "}
-                      {new Date(m.criado).toLocaleString("pt-BR", {
-                        timeZone: "America/Fortaleza",
-                      })}
-                    </option>
-                  ))}
-              </select>
-              <button disabled={busy || !secundario} onClick={() => sobrepor()}>
                 Sobrepor em planta e 3D
+                {marcados.length > 0
+                  ? " · " + (marcados.length + 1) + " IFCs"
+                  : ""}
               </button>
             </>
           )}
