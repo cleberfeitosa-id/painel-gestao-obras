@@ -285,3 +285,57 @@ export async function decidirSolicitacao(
     };
   return resultado;
 }
+
+const esquemaExclusao = z.object({
+  id: z.uuid(),
+  email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
+});
+
+export async function excluirUsuarioDefinitivo(
+  dados: unknown,
+): Promise<ResultadoUsuario> {
+  const autor = await verificarAdmin();
+  if ("erro" in autor) return autor;
+  const validado = esquemaExclusao.safeParse(dados);
+  if (!validado.success) return { erro: "Confira o e-mail de confirmação." };
+  const { id, email } = validado.data;
+  if (id === autor.id || email === EMAIL_MASTER)
+    return { erro: "Esta conta é protegida." };
+
+  const admin = createAdminClient();
+  const { data: alvo, error } = await admin
+    .from("perfis")
+    .select("email,ativo")
+    .eq("id", id)
+    .maybeSingle();
+  if (error || !alvo || alvo.email.toLowerCase() !== email)
+    return { erro: "Confira a conta selecionada e o e-mail." };
+  if (alvo.ativo)
+    return { erro: "Desative a conta antes da exclusão definitiva." };
+  const { data: identidade, error: erroAuth } =
+    await admin.auth.admin.getUserById(id);
+  if (erroAuth || identidade.user?.email?.toLowerCase() !== email)
+    return {
+      erro: "Não foi possível confirmar a identidade. Atualize a lista.",
+    };
+  const { data: historico, error: falha } = await admin.rpc(
+    "perfil_possui_historico",
+    { p_perfil: id },
+  );
+  if (falha || historico == null)
+    return {
+      erro: "Não foi possível verificar os vínculos. A conta foi mantida.",
+    };
+  if (historico)
+    return {
+      erro: "Esta conta possui registros ou arquivos vinculados. Mantenha-a inativa para preservar o histórico.",
+    };
+
+  const { error: erroExclusao } = await admin.auth.admin.deleteUser(id, false);
+  if (erroExclusao)
+    return {
+      erro: "A exclusão não foi confirmada. Atualize a lista e confira os vínculos da conta.",
+    };
+  revalidatePath("/usuarios");
+  return {};
+}

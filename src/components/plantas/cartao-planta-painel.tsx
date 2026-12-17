@@ -24,17 +24,21 @@ export function CartaoPlantaPainel({
   planta,
   href,
   pagina,
+  acao,
+  original,
 }: {
   planta: PlantaPainelCard;
   href: string;
   pagina: number;
+  acao?: React.ReactNode;
+  original?: string;
 }) {
   const rotuloProgresso = planta.total > 0
     ? `${planta.concluidas} de ${planta.total} tarefas concluídas`
     : "Nenhuma tarefa associada";
 
   return (
-    <Cartao className="group h-full overflow-hidden transition-all hover:border-azul-300 hover:shadow-md">
+    <Cartao className="group flex min-w-0 h-full flex-col overflow-hidden transition-all hover:border-azul-300 hover:shadow-md">
       <div className="relative aspect-[16/10] [container-type:inline-size] overflow-hidden bg-superficie-50">
         {planta.urlPdf && planta.paginaPreview ? (
           <MiniaturaPlanta
@@ -71,7 +75,7 @@ export function CartaoPlantaPainel({
           aria-label={`Abrir planta ${planta.nome}, obra ${planta.obraNome}`}
           className="block min-w-0 rounded-sm focus-visible:outline-2 focus-visible:outline-azul-500"
         >
-          <p className="truncate text-sm font-semibold text-superficie-900 group-hover:text-azul-700">
+          <p title={original} className="break-words text-sm font-semibold text-superficie-900 group-hover:text-azul-700">
             {planta.nome}
           </p>
           <p className="mt-0.5 truncate text-xs text-superficie-500">{planta.obraNome}</p>
@@ -102,6 +106,7 @@ export function CartaoPlantaPainel({
           )}
         </div>
       </CartaoConteudo>
+      {acao && <div className="mt-auto border-t border-borda px-4 py-2">{acao}</div>}
     </Cartao>
   );
 }

@@ -1,3 +1,5 @@
+import { BUCKET_PLANTAS, urlsAssinadas } from "@/lib/armazenamento";
+import { apresentarPlantas } from "@/lib/painel/titulos-plantas";
 import { createClient } from "@/lib/supabase/server";
 import {
   ListaLevantamentos,
@@ -45,8 +47,23 @@ export default async function LevantamentoPage({
   ]);
 
   const obras = (obrasData ?? []) as ObraRow[];
-  const plantas = (plantasData ?? []) as PlantaRow[];
-  const levantamentos = (levantamentosData ?? []) as LevantamentoComRelacoes[];
+  const plantas = apresentarPlantas((plantasData ?? []) as PlantaRow[]);
+  const usados = new Set(levantamentosData?.map((l) => l.planta_id));
+  const caminhos = plantas
+    .filter((p) => usados.has(p.id))
+    .map((p) => p.arquivo_path);
+  const urls = await urlsAssinadas(BUCKET_PLANTAS, [
+    ...new Set(caminhos),
+  ]).catch(() => new Map<string, string>());
+  const porId = new Map(plantas.map((p) => [p.id, p]));
+  const levantamentos = (levantamentosData ?? []).map((l) => {
+    const p = porId.get(l.planta_id);
+    return {
+      ...l,
+      tituloPlanta: p?.nome,
+      urlPdf: p ? urls.get(p.arquivo_path) : undefined,
+    };
+  }) as LevantamentoComRelacoes[];
   const calibracoes = (calibracoesData ?? []) as PlantaCalibracaoRow[];
   const podeEditar = perfil?.papel === "admin" || perfil?.papel === "gestor";
 

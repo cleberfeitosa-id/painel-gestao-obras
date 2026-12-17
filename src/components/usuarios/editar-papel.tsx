@@ -62,7 +62,7 @@ export function EditarPapel({ userId, papel, ativo }: EditarPapelProps) {
 
   return (
     <div className="flex flex-col items-start gap-2">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Selecao
           rotulo="Papel"
           value={papelAtual}

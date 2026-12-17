@@ -7,7 +7,6 @@ import {
   assinarUploadPlanta,
   registrarPlanta,
 } from "@/app/(protegido)/obras/[id]/plantas/acoes";
-import { contarPaginasPdf } from "@/components/plantas/pdfjs";
 import type { ObraRow } from "@/lib/supabase/database.types";
 
 interface ModalUploadNovaPlantaProps {
@@ -100,6 +99,7 @@ export function ModalUploadNovaPlanta({
 
       setProgresso(85);
 
+      const { contarPaginasPdf } = await import("@/components/plantas/pdfjs");
       const totalPaginas = await contarPaginasPdf(arquivo);
       setProgresso(90);
 

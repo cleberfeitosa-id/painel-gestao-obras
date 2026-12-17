@@ -66,6 +66,7 @@ export function MiniaturaPlanta({
   compact = false,
   quantitativos = [],
   mostrarQuantitativos = false,
+  sobreposicao,
 }: {
   urlPdf: string;
   titulo: string;
@@ -74,6 +75,7 @@ export function MiniaturaPlanta({
   compact?: boolean;
   quantitativos?: LinhaQuantitativoPlanta[];
   mostrarQuantitativos?: boolean;
+  sobreposicao?: (dimensoes: Dimensoes) => React.ReactNode;
 }) {
   const envoltorioRef = useRef<HTMLDivElement>(null);
   const [dimensoes, setDimensoes] = useState<Dimensoes | null>(null);
@@ -150,6 +152,7 @@ export function MiniaturaPlanta({
                 preserveAspectRatio="none"
                 className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
               >
+                {sobreposicao?.(dimensoes)}
                 {marcadores.flatMap((marcador) => {
                   const situacao = situacaoDaTarefa({ status: marcador.status, aprovacao: marcador.aprovacao });
                   const cor = CORES_CORREDOR[situacao];

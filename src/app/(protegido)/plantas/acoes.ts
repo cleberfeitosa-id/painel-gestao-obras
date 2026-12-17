@@ -18,8 +18,8 @@ export async function atualizarPastasPlanta(dados: unknown): Promise<{ sucesso?:
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { erro: "Sessão expirada. Entre novamente." };
 
-  const { data: perfil } = await supabase.from("perfis").select("papel").eq("id", user.id).single();
-  if (!perfil || (perfil.papel !== "admin" && perfil.papel !== "gestor")) {
+  const { data: perfil } = await supabase.from("perfis").select("papel,ativo").eq("id", user.id).single();
+  if (!perfil?.ativo || (perfil.papel !== "admin" && perfil.papel !== "gestor")) {
     return { erro: "Você não tem permissão para organizar plantas." };
   }
 
@@ -36,6 +36,7 @@ export async function atualizarPastasPlanta(dados: unknown): Promise<{ sucesso?:
   if (erroPlanta || !planta) return { erro: "Não foi possível salvar a organização da planta." };
   revalidatePath("/plantas");
   revalidatePath("/painel");
+  revalidatePath("/levantamento");
   revalidatePath(`/obras/${planta.obra_id}`);
   revalidatePath(`/obras/${planta.obra_id}/plantas/${resultado.data.plantaId}`);
   return { sucesso: true };

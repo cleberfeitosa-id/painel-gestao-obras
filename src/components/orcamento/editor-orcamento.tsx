@@ -28,6 +28,7 @@ export function EditorOrcamento({
   versaoInicial: number;
 }) {
   const router = useRouter();
+  const [aberto, abrir] = useState(false);
   const [nome, setNome] = useState(nomeInicial);
   const [colunas, setColunas] = useState(colunasIniciais);
   const [linhas, setLinhas] = useState(linhasIniciais);
@@ -53,12 +54,15 @@ export function EditorOrcamento({
         setConflitoVersao(resultado.erro === MENSAGEM_CONFLITO);
       } else {
         setMensagem("Alterações salvas.");
+        router.refresh();
         if (resultado.versao != null) setVersao(resultado.versao);
       }
     });
   }
 
-  return <div className="space-y-4">
+  return <div className="min-w-0 space-y-4">
+    <Botao type="button" variante="contorno" aria-expanded={aberto} onClick={() => abrir(!aberto)}>{aberto ? "Recolher planilha" : `Editar planilha · ${linhas.length.toLocaleString("pt-BR")} ${linhas.length===1?"linha":"linhas"}`}</Botao>
+    {aberto && <>
     <CartoesIndicadores indicadores={indicadores} colunas={colunas} />
     {conflitoVersao && (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3">
@@ -69,7 +73,7 @@ export function EditorOrcamento({
     <Cartao>
       <CartaoCabecalho>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <input className="rounded border border-borda px-3 py-2 text-lg font-semibold" value={nome} onChange={(evento) => setNome(evento.target.value)} />
+          <input aria-label="Nome do orçamento" className="min-w-0 w-full flex-1 basis-72 rounded border border-borda px-3 py-2 text-lg font-semibold" value={nome} onChange={(evento) => setNome(evento.target.value)} />
           <div className="flex flex-wrap gap-2">
             <ConfiguracaoIndicadores colunas={colunas} aoAplicar={setColunas} />
             <Botao type="button" variante="secundario" onClick={adicionarColuna}>Nova coluna</Botao>
@@ -122,5 +126,6 @@ export function EditorOrcamento({
       </CartaoConteudo>
     </Cartao>
     {!conflitoVersao && mensagem && <p className="text-sm text-superficie-600">{mensagem}</p>}
+    </>}
   </div>;
 }

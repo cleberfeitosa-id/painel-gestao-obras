@@ -1,3 +1,4 @@
+import { IndicePlantas } from "@/components/plantas/indice-plantas";
 import { visualizadorAtivo } from "@/features/bim/disponibilidade";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -300,8 +301,8 @@ export default async function DetalheObraPage({
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
           <Cartao>
             <CartaoCabecalho>
               <CartaoTitulo>Informações</CartaoTitulo>
@@ -369,9 +370,9 @@ export default async function DetalheObraPage({
 
           <Cartao>
             <CartaoCabecalho>
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <CartaoTitulo>Plantas</CartaoTitulo>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Link href={`/obras/${obra.id}/compatibilizacoes`}>
                     <Botao variante="contorno" tamanho="sm">
                       <Layers className="h-4 w-4" />
@@ -403,31 +404,7 @@ export default async function DetalheObraPage({
                   }
                 />
               ) : (
-                <ul className="divide-y divide-superficie-100">
-                  {plantas.map((planta) => (
-                    <li key={planta.id}>
-                      <Link
-                        href={`/obras/${obra.id}/plantas/${planta.id}`}
-                        className="flex items-center justify-between gap-3 py-3 hover:bg-superficie-50 transition-colors"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-superficie-900">
-                            {planta.nome}
-                          </p>
-                          {planta.descricao && (
-                            <p className="truncate text-xs text-superficie-500">
-                              {planta.descricao}
-                            </p>
-                          )}
-                        </div>
-                        <span className="text-xs text-superficie-400">
-                          {planta.total_paginas}{" "}
-                          {planta.total_paginas === 1 ? "página" : "páginas"}
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
+                <IndicePlantas plantas={plantas} />
               )}
             </CartaoConteudo>
           </Cartao>

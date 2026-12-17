@@ -1,5 +1,6 @@
 "use client";
 
+import { PreviaLevantamento } from "./previa-levantamento";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -25,6 +26,8 @@ import type {
 import type { ItemLevantamento } from "@/lib/levantamento/tipos";
 
 export interface LevantamentoComRelacoes extends LevantamentoRow {
+  urlPdf?: string;
+  tituloPlanta?: string;
   obras: { id: string; nome: string } | null;
   plantas: { id: string; nome: string; total_paginas: number } | null;
 }
@@ -61,7 +64,7 @@ export function ListaLevantamentos({
         const nomeMatch = item.nome.toLowerCase().includes(termo);
         const descMatch = item.descricao?.toLowerCase().includes(termo);
         const obraMatch = item.obras?.nome.toLowerCase().includes(termo);
-        const plantaMatch = item.plantas?.nome.toLowerCase().includes(termo);
+        const plantaMatch = item.tituloPlanta?.toLowerCase().includes(termo) || item.plantas?.nome.toLowerCase().includes(termo);
         return nomeMatch || descMatch || obraMatch || plantaMatch;
       }
       return true;
@@ -195,7 +198,7 @@ export function ListaLevantamentos({
           </CartaoConteudo>
         </Cartao>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
           {filtrados.map((item) => {
             const totais = calcularTotaisRapidos(item.itens);
             const cal = calibracoes.find(
@@ -205,21 +208,22 @@ export function ListaLevantamentos({
             return (
               <div
                 key={item.id}
-                className="group relative flex flex-col justify-between rounded-2xl border border-superficie-200 bg-white p-5 shadow-sm transition-all hover:border-azul-400 hover:shadow-md"
+                className="group relative flex min-w-0 flex-col justify-between rounded-2xl border border-superficie-200 bg-white p-5 shadow-sm transition-all hover:border-azul-400 hover:shadow-md"
               >
                 <div className="space-y-3">
+                  <div className="-mx-5 -mt-5 mb-4"><PreviaLevantamento item={item} /></div>
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <Link
                         href={`/levantamento/${item.id}`}
-                        className="font-bold text-superficie-900 text-base group-hover:text-azul-600 truncate block transition-colors"
+                        className="font-bold text-superficie-900 text-base group-hover:text-azul-600 break-words block transition-colors"
                       >
                         {item.nome}
                       </Link>
-                      <div className="text-xs text-superficie-500 mt-0.5 truncate">
+                      <div className="text-xs text-superficie-500 mt-0.5 break-words">
                         {item.obras?.nome ?? "Obra"} ·{" "}
                         <span className="text-superficie-700 font-medium">
-                          {item.plantas?.nome ?? "Planta"} (Pág. {item.pagina})
+                          {item.tituloPlanta ?? item.plantas?.nome ?? "Planta"} (Pág. {item.pagina})
                         </span>
                       </div>
                     </div>

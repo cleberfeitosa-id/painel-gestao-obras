@@ -6,13 +6,13 @@ import { atualizarPastasPlanta } from "@/app/(protegido)/plantas/acoes";
 import { Botao, Campo, Modal } from "@/components/ui";
 
 export function EditarPastasPlanta({
-  plantaId,
+  titulo, original, plantaId,
   disciplina,
   subdisciplina,
   opcoesDisciplinas,
   opcoesSubdisciplinas,
 }: {
-  plantaId: string;
+  titulo: string; original:string; plantaId: string;
   disciplina: string | null;
   subdisciplina: string | null;
   opcoesDisciplinas: string[];
@@ -46,7 +46,7 @@ export function EditarPastasPlanta({
 
   return (
     <>
-      <Botao type="button" variante="contorno" tamanho="sm" onClick={abrir}>
+      <Botao type="button" variante="contorno" className="w-full" aria-label={"Organizar " + titulo} onClick={abrir}>
         <FolderTree className="h-4 w-4" aria-hidden="true" />
         Organizar
       </Botao>
@@ -54,9 +54,10 @@ export function EditarPastasPlanta({
         aberto={aberto}
         aoFechar={() => !salvando && setAberto(false)}
         titulo="Organizar planta em pastas"
-        descricao="As disciplinas e subdisciplinas são nomes livres, próprios desta planta e obra."
+        descricao={titulo}
       >
         <div className="space-y-4">
+          <p className="break-words text-sm text-superficie-600">Nome original · {original}</p>
           <Campo rotulo="Disciplina" value={disciplinaAtual} onChange={(evento) => setDisciplinaAtual(evento.target.value)} placeholder="Ex.: Elétrica" list={`disciplinas-${plantaId}`} />
           <datalist id={`disciplinas-${plantaId}`}>
             {opcoesDisciplinas.map((item) => <option key={item} value={item} />)}
@@ -65,7 +66,7 @@ export function EditarPastasPlanta({
           <datalist id={`subdisciplinas-${plantaId}`}>
             {opcoesSubdisciplinas.map((item) => <option key={item} value={item} />)}
           </datalist>
-          <p className="text-xs text-superficie-500">Deixe em branco para usar “Sem disciplina” ou “Sem subdisciplina”.</p>
+          <p className="text-xs text-superficie-500">A disciplina informada aqui tem prioridade sobre a sugestão pelo nome. Limpe para voltar à sugestão.</p>
           {erro && <p role="alert" className="text-sm text-perigo">{erro}</p>}
           <div className="flex justify-end gap-2">
             <Botao type="button" variante="contorno" onClick={() => setAberto(false)} disabled={salvando}>Cancelar</Botao>

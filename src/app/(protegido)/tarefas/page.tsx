@@ -150,7 +150,11 @@ async function buscarTarefas(params: Record<string, string | undefined>) {
   if (params.responsavel) query = query.eq("responsavel_id", params.responsavel);
   if (params.supervisor) query = query.eq("supervisor_id", params.supervisor);
   if (params.executor) query = query.eq("executor_id", params.executor);
-  if (params.status) query = query.eq("status", params.status as StatusTarefa);
+  if (params.status === "aprovado" || params.status === "reprovado") {
+    query = query.eq("aprovacao", params.status);
+  } else if (params.status) {
+    query = query.eq("status", params.status as StatusTarefa).eq("aprovacao","pendente");
+  }
   if (params.prioridade) query = query.eq("prioridade", params.prioridade as PrioridadeTarefa);
   if (params.tag_id) query = query.eq("tag_id", params.tag_id);
   if (params.planta) query = query.eq("planta_id", params.planta);
@@ -335,7 +339,7 @@ export default async function TarefasPage({
 }) {
   const params = await searchParams;
 
-  const statusValido: StatusTarefa[] = ["pendente", "em_execucao", "concluido"];
+  const statusValido = ["pendente", "em_execucao", "concluido", "aprovado", "reprovado"];
   const prioridadeValida: PrioridadeTarefa[] = ["baixa", "media", "alta", "urgente"];
 
   const filtrosBase = {

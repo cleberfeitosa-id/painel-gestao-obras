@@ -100,7 +100,36 @@ export type Database = {
         Row: { id: string; compra_id: string; orcamento_item_id: string | null; composicao_id: string | null; codigo_insumo: string | null; descricao: string; unidade: string; quantidade: number; valor_unitario: number; composicao_componente_id: string | null; categoria: string | null; coeficiente: number | null; criado_em: string }
         Insert: { id?: string; compra_id: string; orcamento_item_id?: string | null; composicao_id?: string | null; codigo_insumo?: string | null; descricao: string; unidade?: string; quantidade: number; valor_unitario: number; composicao_componente_id?: string | null; categoria?: string | null; coeficiente?: number | null; criado_em?: string }
         Update: { id?: string; compra_id?: string; orcamento_item_id?: string | null; composicao_id?: string | null; codigo_insumo?: string | null; descricao?: string; unidade?: string; quantidade?: number; valor_unitario?: number; composicao_componente_id?: string | null; categoria?: string | null; coeficiente?: number | null; criado_em?: string }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "compra_itens_compra_id_fkey"
+            columns: ["compra_id"]
+            isOneToOne: false
+            referencedRelation: "compras"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "compra_itens_orcamento_item_id_fkey"
+            columns: ["orcamento_item_id"]
+            isOneToOne: false
+            referencedRelation: "orcamento_itens"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "compra_itens_composicao_id_fkey"
+            columns: ["composicao_id"]
+            isOneToOne: false
+            referencedRelation: "composicoes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "compra_itens_composicao_componente_id_fkey"
+            columns: ["composicao_componente_id"]
+            isOneToOne: false
+            referencedRelation: "composicao_componentes"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       orcamento_auditoria: {
         Row: {
@@ -1848,6 +1877,10 @@ export type Database = {
       }
     }
       Functions: {
+      perfil_possui_historico: {
+        Args: { p_perfil: string }
+        Returns: boolean
+      }
       registrar_compra_integrada: {
         Args: { p_obra: string; p_dados: Json }
         Returns: string

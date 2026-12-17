@@ -4,7 +4,7 @@ import { useCallback, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Search, X, SlidersHorizontal } from "lucide-react";
 import { Campo, Selecao, Botao } from "@/components/ui";
-import { OPCOES_STATUS_TAREFA, OPCOES_PRIORIDADE } from "@/lib/domain/rotulos";
+import { OPCOES_SITUACAO_TAREFA, OPCOES_PRIORIDADE } from "@/lib/domain/rotulos";
 import type { ExecutorRow, ObraRow, PerfilRow } from "@/lib/supabase/database.types";
 
 interface FiltrosTarefasProps {
@@ -215,9 +215,9 @@ export function FiltrosTarefas({
             onChange={(e) => aplicar({ status: e.target.value })}
           >
             <option value="">Todos os status</option>
-            {OPCOES_STATUS_TAREFA.map((opcao) => (
+            {OPCOES_SITUACAO_TAREFA.map((opcao) => (
               <option key={opcao.valor} value={opcao.valor}>
-                {opcao.rotulo}
+                {opcao.valor === "concluido" ? "Concluído · a validar" : opcao.rotulo}
               </option>
             ))}
           </Selecao>

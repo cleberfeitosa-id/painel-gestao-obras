@@ -18,7 +18,7 @@ import {
   Celula,
   Botao,
 } from "@/components/ui";
-import { STATUS_TAREFA, PRIORIDADE_TAREFA } from "@/lib/domain/rotulos";
+import { SITUACAO_TAREFA, situacaoDaTarefa, PRIORIDADE_TAREFA } from "@/lib/domain/rotulos";
 import { situacaoPrazo } from "@/lib/datas";
 import { cn } from "@/lib/utils";
 import { BotaoExcluirTarefa } from "./botao-excluir-tarefa";
@@ -176,8 +176,8 @@ export function ListaTarefas({
           )}
         </Celula>
         <Celula>
-          <Etiqueta className={STATUS_TAREFA[tarefa.status].classe}>
-            {STATUS_TAREFA[tarefa.status].rotulo}
+          <Etiqueta className={SITUACAO_TAREFA[situacaoDaTarefa(tarefa)].classe}>
+            {SITUACAO_TAREFA[situacaoDaTarefa(tarefa)].rotulo}
           </Etiqueta>
         </Celula>
         <Celula>
@@ -288,8 +288,8 @@ export function ListaTarefas({
                     )}
                   </div>
                 </div>
-                <Etiqueta className={STATUS_TAREFA[tarefa.status].classe}>
-                  {STATUS_TAREFA[tarefa.status].rotulo}
+                <Etiqueta className={SITUACAO_TAREFA[situacaoDaTarefa(tarefa)].classe}>
+                  {SITUACAO_TAREFA[situacaoDaTarefa(tarefa)].rotulo}
                 </Etiqueta>
               </div>
               <p className="text-sm text-superficie-500">

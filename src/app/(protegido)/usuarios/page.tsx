@@ -1,3 +1,4 @@
+import { ExcluirUsuario } from "@/components/usuarios/excluir-usuario";
 import { AcoesAcesso } from "@/components/usuarios/acoes-acesso";
 import { limiteEnvioExpirado, EMAIL_MASTER } from "@/lib/acesso";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -84,7 +85,8 @@ export default async function UsuariosPage() {
         <div>
           <h1 className="text-2xl font-bold text-superficie-900">Usuários</h1>
           <p className="mt-1 text-sm text-superficie-500">
-            Gerencie os acessos e papéis da equipe.
+            Gerencie os acessos e papéis da equipe. Para excluir uma conta sem
+            histórico, desative-a primeiro.
           </p>
         </div>
         <ConvidarUsuario />
@@ -142,8 +144,8 @@ export default async function UsuariosPage() {
       ) : (
         <Cartao>
           <CartaoConteudo className="p-0">
-            <Tabela className="min-w-full">
-              <Cabecalho>
+            <Tabela className="min-w-full max-xl:block">
+              <Cabecalho className="max-xl:sr-only">
                 <LinhaCabecalho>
                   <CelulaCabecalho>Usuário</CelulaCabecalho>
                   <CelulaCabecalho>Cargo</CelulaCabecalho>
@@ -155,9 +157,12 @@ export default async function UsuariosPage() {
                   </CelulaCabecalho>
                 </LinhaCabecalho>
               </Cabecalho>
-              <Corpo>
+              <Corpo className="max-xl:block">
                 {usuarios.map((usuario) => (
-                  <Linha key={usuario.id}>
+                  <Linha
+                    key={usuario.id}
+                    className="max-xl:grid max-xl:gap-2 max-xl:p-4 md:max-xl:grid-cols-2 max-xl:[&>td]:block max-xl:[&>td]:min-w-0 max-xl:[&>td]:p-0"
+                  >
                     <Celula>
                       <div className="flex items-center gap-3">
                         <Avatar nome={usuario.nome} tamanho="sm" />
@@ -171,8 +176,16 @@ export default async function UsuariosPage() {
                         </div>
                       </div>
                     </Celula>
-                    <Celula>{usuario.cargo || "—"}</Celula>
-                    <Celula>{usuario.telefone || "—"}</Celula>
+                    <Celula className={!usuario.cargo ? "max-xl:sr-only" : ""}>
+                      <span className="xl:hidden">Cargo · </span>
+                      {usuario.cargo || "—"}
+                    </Celula>
+                    <Celula
+                      className={!usuario.telefone ? "max-xl:sr-only" : ""}
+                    >
+                      <span className="xl:hidden">Telefone · </span>
+                      {usuario.telefone || "—"}
+                    </Celula>
                     <Celula>
                       <Etiqueta className="bg-superficie-100 text-superficie-700 ring-superficie-600/20">
                         {PAPEL_USUARIO[usuario.papel].rotulo}
@@ -193,24 +206,34 @@ export default async function UsuariosPage() {
                         </Etiqueta>
                       )}
                     </Celula>
-                    <Celula className="text-right">
-                      {usuario.email.toLowerCase() === EMAIL_MASTER ? (
-                        <Etiqueta>Master</Etiqueta>
-                      ) : (
-                        <>
-                          <EditarPapel
-                            userId={usuario.id}
-                            papel={usuario.papel}
-                            ativo={usuario.ativo}
-                          />
-                          {usuario.ativo && (
-                            <AcoesAcesso
-                              id={usuario.id}
-                              tipo={usuario.aceito_em ? "senha" : "convite"}
+                    <Celula className="text-left max-xl:col-span-full">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {usuario.email.toLowerCase() === EMAIL_MASTER ? (
+                          <Etiqueta>Master</Etiqueta>
+                        ) : (
+                          <>
+                            <EditarPapel
+                              userId={usuario.id}
+                              papel={usuario.papel}
+                              ativo={usuario.ativo}
                             />
-                          )}
-                        </>
-                      )}
+                            {!usuario.ativo &&
+                              usuario.id !== perfilAtual.id && (
+                                <ExcluirUsuario
+                                  id={usuario.id}
+                                  nome={usuario.nome}
+                                  email={usuario.email}
+                                />
+                              )}
+                            {usuario.ativo && (
+                              <AcoesAcesso
+                                id={usuario.id}
+                                tipo={usuario.aceito_em ? "senha" : "convite"}
+                              />
+                            )}
+                          </>
+                        )}
+                      </div>
                     </Celula>
                   </Linha>
                 ))}
