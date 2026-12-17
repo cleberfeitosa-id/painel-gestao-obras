@@ -1,5 +1,7 @@
 "use client";
 
+import { avisarAvanco } from "@/features/bim/avisar-avanco";
+
 import { useState, useTransition } from "react";
 import { Botao, Selecao, Modal } from "@/components/ui";
 import { OPCOES_STATUS_TAREFA, STATUS_TAREFA } from "@/lib/domain/rotulos";
@@ -64,6 +66,7 @@ export function AlterarStatus({
     iniciarTransicao(async () => {
       const resultado = await alterarStatus(tarefaId, novoStatus);
       if (resultado.erro) setErro(resultado.erro);
+      else avisarAvanco();
     });
   }
 

@@ -1,3 +1,5 @@
+import { AvancoOrcamento } from "@/features/bim/avanco-orcamento";
+import { visualizadorAtivo } from "@/features/bim/disponibilidade";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -354,6 +356,7 @@ export default async function DetalheTarefaPage({
         </div>
       </div>
 
+      {usuario.eGestor && visualizadorAtivo(tarefa.obra_id) && <AvancoOrcamento obra={tarefa.obra_id} tarefa={tarefa.id} />}
       <div className="grid min-w-0 max-w-full gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
           <Cartao className="min-w-0 overflow-hidden">

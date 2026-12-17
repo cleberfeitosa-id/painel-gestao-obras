@@ -1,7 +1,16 @@
 "use client";
 
-import { erroArquivoIfc } from "@/features/bim/arquivo-ifc";
-import { useEffect, useRef, useState } from "react";
+import { erroArquivoIfc, hashIfc } from "@/features/bim/arquivo-ifc";
+import { guardarCacheIfc, lerCacheIfc } from "@/features/bim/cache-ifc";
+import {
+  desempacotarIfc,
+  type EntradaIfc,
+  type LeituraIfc,
+} from "@/features/bim/derivado-ifc";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { useSearchParams } from "next/navigation";
+import type { Servico } from "@/features/bim/execucao";
 import {
   LodMode,
   RenderedFaces,
@@ -19,24 +28,49 @@ import {
   HelpCircle,
   PanelsTopLeft,
   ChartNoAxesCombined,
+  Calculator,
   Scan,
 } from "lucide-react";
 import { RelatorioImportacao } from "@/features/bim/relatorio-importacao";
 import type { Relatorio } from "@/features/bim/relatorio";
-import type { Elemento, MetadadosIfc } from "@/features/bim/quantitativos";
+import type { Elemento } from "@/features/bim/quantitativos";
 import Consulta, { type Cores } from "@/features/bim/consulta";
 import { camadaEletrica, type Camada } from "@/features/bim/camada-eletrica";
 import { navegacao, type Modo } from "@/features/bim/navegacao";
 
+const PainelOrcamento = dynamic(
+  () => import("@/features/bim/painel-orcamento"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="consulta vidro" role="status">
+        <header>Abrindo orçamento…</header>
+      </div>
+    ),
+  },
+);
+
 export default function Visualizador({
+  obra,
+  podeOrcar,
   arquivo,
   escopo,
 }: {
-  arquivo: File;
+  obra: { id: string; nome: string };
+  podeOrcar: boolean;
+  arquivo: EntradaIfc;
   escopo: string;
 }) {
   const [itens, listar] = useState<Elemento[]>([]);
+  const pedidoOrcamento = useSearchParams().get("orcamento") || undefined;
+  const [recorte, orcar] = useState<{
+    itens?: Elemento[];
+    servico: Servico;
+  } | null>(podeOrcar && pedidoOrcamento ? { servico: "elemento" } : null);
   const [sha, identificar] = useState("");
+  const [apontado, apontar] = useState<Elemento>();
+  const [recolhido, recolher] = useState(false);
+  const orcamentoAberto = useEffectEvent(() => recorte);
   const [atual, selecionar] = useState<Elemento>();
   const [painel, exibir] = useState(false),
     [livre, ocultar] = useState(false),
@@ -58,6 +92,7 @@ export default function Visualizador({
       cores?: Cores,
       soGrupo?: boolean,
       opcoes?: Camada,
+      emRevisao?: boolean,
     ) => void
   >(() => {});
   const [marcados, marcar] = useState<Elemento[]>();
@@ -91,50 +126,76 @@ export default function Visualizador({
     const { signal } = cancelar;
     let limpar = () => {};
 
-    async function abrir() {
-      const erro = await erroArquivoIfc(arquivo);
-      if (erro) {
-        mostrar(erro);
-        return;
+    async function converter(bytes: Uint8Array<ArrayBuffer>) {
+      const leitor = new Worker(new URL("./leitor.ts", import.meta.url));
+      try {
+        return await new Promise<LeituraIfc | { pacote: ArrayBuffer }>(
+          (resolve, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason), {
+              once: true,
+            });
+            leitor.onmessage = ({ data }) => {
+              if (signal.aborted) return;
+              if (data.etapa) mostrar(data.etapa);
+              else if (data.erro) reject(Error("Falha no leitor"));
+              else resolve(data);
+            };
+            leitor.onerror = () => reject(Error("Worker indisponivel"));
+            leitor.postMessage(bytes, [bytes.buffer]);
+          },
+        );
+      } finally {
+        leitor.terminate();
       }
-      const bytes = new Uint8Array(await arquivo.arrayBuffer());
-      signal.throwIfAborted();
-      let meta: MetadadosIfc;
-      let dados = bytes;
-      let inventario: Elemento[] = [];
-      const hash = await crypto.subtle.digest("SHA-256", bytes);
-      const hex = Array.from(new Uint8Array(hash), (b) =>
-        b.toString(16).padStart(2, "0"),
-      ).join("");
-      if (signal.aborted) return;
-      {
-        identificar(hex);
-        const leitor = new Worker(new URL("./leitor.ts", import.meta.url));
-        const pronto = new Promise<{
-          itens: Elemento[];
-          meta: MetadadosIfc;
-          dados: Uint8Array<ArrayBuffer>;
-        }>((resolve, reject) => {
-          signal.addEventListener(
-            "abort",
-            () => {
-              leitor.terminate();
-              reject(signal.reason);
-            },
-            { once: true },
-          );
-          leitor.onmessage = (e) =>
-            e.data.erro ? reject(Error("Falha no leitor")) : resolve(e.data);
-          leitor.onerror = () => reject(Error("Worker indisponivel"));
-        });
-        leitor.postMessage(bytes, [bytes.buffer]);
-        const leitura = await pronto.finally(() => leitor.terminate());
-        meta = leitura.meta;
-        dados = leitura.dados;
-        inventario = leitura.itens;
-      }
-      signal.throwIfAborted();
+    }
 
+    async function abrir() {
+      let hash: string;
+      let leitura: LeituraIfc;
+      let pacote: ArrayBuffer | undefined;
+      let reutilizado = false;
+      if ("derivado" in arquivo) {
+        hash = arquivo.hash;
+        leitura = arquivo.derivado;
+        reutilizado = true;
+      } else {
+        const erro = await erroArquivoIfc(arquivo.original);
+        signal.throwIfAborted();
+        if (erro) {
+          mostrar(erro);
+          return;
+        }
+        const bytes = new Uint8Array(
+          arquivo.bytes?.byteLength
+            ? arquivo.bytes
+            : await arquivo.original.arrayBuffer(),
+        );
+        signal.throwIfAborted();
+        hash = arquivo.hash ?? (await hashIfc(bytes.buffer));
+        // A nuvem ja consultou o cache antes de baixar o original.
+        const existente = arquivo.segredo
+          ? undefined
+          : await lerCacheIfc(escopo, hash);
+        signal.throwIfAborted();
+        if (existente) {
+          leitura = existente;
+          reutilizado = true;
+        } else {
+          const resultado = await converter(bytes);
+          signal.throwIfAborted();
+          if ("pacote" in resultado) {
+            pacote = resultado.pacote;
+            leitura = desempacotarIfc(pacote);
+          } else leitura = resultado;
+        }
+      }
+      // Evita criar uma cena descartada na remontagem do Strict Mode.
+      await Promise.resolve();
+      signal.throwIfAborted();
+      identificar(hash);
+      mostrar(reutilizado ? "Restaurando geometria…" : "Preparando cena…");
+      const { meta, dados } = leitura;
+      let inventario = leitura.itens;
       const bytesConvertidos = dados.byteLength;
       if (!bytesConvertidos) throw new Error("Conversao vazia");
       const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -214,7 +275,7 @@ export default function Visualizador({
           () => motor.dispose(),
         );
       };
-      const modelo = await motor.load(dados, {
+      const modelo = await motor.load(reutilizado ? dados.slice() : dados, {
         modelId: "laboratorio",
         camera,
       });
@@ -358,6 +419,7 @@ export default function Visualizador({
         cores = new Map(),
         soGrupo = false,
         opcoes,
+        emRevisao = false,
       ) => {
         ativar(opcoes);
         legendar("");
@@ -427,7 +489,7 @@ export default function Visualizador({
             if (ids.length && !signal.aborted && (foco || ids.length > 1)) {
               const caixas = await modelo.getBoxes(ids);
               if (signal.aborted || pedido !== versao) return;
-              if (ids.length > 1 && !opcoes?.fios) {
+              if (ids.length > 1 && !opcoes?.fios && !emRevisao) {
                 const centros: THREE.Vector3[] = [];
                 const rgb: number[] = [];
                 caixas.forEach((c, i) => {
@@ -476,7 +538,7 @@ export default function Visualizador({
                       .sub(controles.target)
                       .setLength(Math.max(0.6, distancia))
                       .add(controles.target);
-                    ocultar(true);
+                    if (!emRevisao) ocultar(true);
                   }
                   controles.update();
                 }
@@ -530,7 +592,8 @@ export default function Visualizador({
         (e) => {
           const mouse = new THREE.Vector2(e.clientX, e.clientY);
           if (inicio.distanceTo(mouse) > 4) return;
-          const lote = sessao.current;
+          const revisao = orcamentoAberto();
+          const lote = revisao ? null : sessao.current;
           if (lote) {
             acompanhar(modelo.raycastAll({ camera, mouse, dom }))
               .then((hits) => {
@@ -550,8 +613,22 @@ export default function Visualizador({
           }
           acompanhar(modelo.raycast({ camera, mouse, dom }))
             .then((hit) => {
-              if (signal.aborted || sessao.current) return;
+              if (signal.aborted || orcamentoAberto() !== revisao) return;
               const item = hit ? porId.get(hit.localId) : undefined;
+              if (revisao) {
+                if (item && revisao.itens && !revisao.itens.includes(item)) {
+                  avisar("Peça fora da seleção em conferência.");
+                  return;
+                }
+                apontar(item);
+                acao.current(item ? [item] : []);
+                if (item) {
+                  recolher(false);
+                  ocultar(false);
+                }
+                return;
+              }
+              if (sessao.current) return;
               selecionar(item);
               acao.current(item ? [item] : []);
               if (item) {
@@ -569,8 +646,15 @@ export default function Visualizador({
         { signal },
       );
       await motor.update(true);
-      if (!signal.aborted)
-        mostrar("Modelo aberto · " + bytesConvertidos + " bytes em Fragments");
+      if (!signal.aborted) {
+        mostrar(
+          "Modelo aberto · " +
+            bytesConvertidos +
+            " bytes em Fragments" +
+            (reutilizado ? " · cache" : ""),
+        );
+        if (pacote) void guardarCacheIfc(escopo, hash, pacote, arquivo.segredo);
+      }
     }
 
     const inicializacao = abrir();
@@ -584,7 +668,7 @@ export default function Visualizador({
       cancelar.abort();
       limpar();
     };
-  }, [arquivo]);
+  }, [arquivo, escopo]);
 
   const pronto = estado.startsWith("Modelo aberto");
   function escolher(item?: Elemento) {
@@ -596,12 +680,58 @@ export default function Visualizador({
   }
   return (
     <>
-      <div ref={quadro} className="cena" />
+      <div
+        ref={quadro}
+        className={
+          recorte && !livre && !recolhido ? "cena com-orcamento" : "cena"
+        }
+      />
       <div role="status" className={pronto ? "sr" : "centro vidro"}>
         {estado}
       </div>
-      <div hidden={livre || !painel}>
+      {pronto && podeOrcar && recorte && (
+        <div hidden={livre || recolhido}>
+          <PainelOrcamento
+            obra={obra}
+            escopo={escopo}
+            sha={sha}
+            modelo={arquivo.name}
+            inicial={pedidoOrcamento}
+            itens={recorte.itens ?? itens}
+            selecao={!!recorte.itens}
+            servico={recorte.servico}
+            cobertura={cobertura}
+            apontado={apontado}
+            voltarAoGrupo={() => {
+              apontar(undefined);
+              acao.current([]);
+            }}
+            minimizar={() => recolher(true)}
+            localizar={(grupo) => {
+              if (window.matchMedia("(max-width: 850px)").matches)
+                recolher(true);
+              acao.current(grupo, true, new Map(), false, undefined, true);
+            }}
+            fechar={() => {
+              apontar(undefined);
+              orcar(null);
+              acao.current(marcados?.length ? marcados : atual ? [atual] : []);
+            }}
+          />
+        </div>
+      )}
+      {recorte && recolhido && !livre && (
+        <button className="vidro reabrir-orc" onClick={() => recolher(false)}>
+          <Calculator /> Retomar conferência
+        </button>
+      )}
+      <div hidden={livre || !painel || !!recorte}>
         <Consulta
+          orcar={
+            pronto && podeOrcar
+              ? (grupo, servico) => orcar({ itens: grupo, servico })
+              : undefined
+          }
           key={sha}
           itens={itens}
           escopo={escopo}
@@ -647,7 +777,7 @@ export default function Visualizador({
         </button>
       ) : (
         <>
-          {pronto && !painel && relatorio && (
+          {pronto && !painel && !recorte && relatorio && (
             <details className="previa-importacao vidro">
               <summary>
                 Relatório IFC · {relatorio.avisos.length}{" "}
@@ -656,7 +786,23 @@ export default function Visualizador({
               <RelatorioImportacao dados={relatorio} local />
             </details>
           )}
-          {!painel && (
+          {pronto && !painel && !recorte && podeOrcar && (
+            <button
+              className="consultar vidro abrir-orcamento"
+              aria-label="Orçamento"
+              title="Orçamento e memorial de cálculo"
+              onClick={() => {
+                fonte.current = "";
+                filtrar("");
+                acao.current([]);
+                orcar({ servico: "elemento" });
+              }}
+            >
+              <Calculator />
+              <span>Orçamento</span>
+            </button>
+          )}
+          {!painel && !recorte && (
             <button
               className="consultar vidro"
               onClick={() => exibir(true)}

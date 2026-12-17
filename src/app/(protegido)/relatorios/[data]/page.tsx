@@ -10,8 +10,6 @@ import {
 } from "@/lib/datas";
 import { BUCKET_ANEXOS, urlsAssinadas } from "@/lib/armazenamento";
 import { Cartao, EstadoVazio } from "@/components/ui";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/lib/supabase/database.types";
 import { BotaoImprimir } from "@/components/relatorios/botao-imprimir";
 import {
   DocumentoRelatorio,
@@ -43,10 +41,9 @@ interface FiltrosRelatorio {
   planta?: string;
 }
 
-type Cliente = SupabaseClient<Database>;
-type Query = ReturnType<Cliente["from"]>;
+type Filtravel<T> = { eq(coluna: string, valor: string): T };
 
-function aplicarFiltrosTarefas(query: Query, filtros: FiltrosRelatorio) {
+function aplicarFiltrosTarefas<T extends Filtravel<T>>(query: T, filtros: FiltrosRelatorio) {
   if (filtros.obra) query = query.eq("obra_id", filtros.obra);
   if (filtros.responsavel)
     query = query.eq("responsavel_id", filtros.responsavel);
@@ -56,7 +53,7 @@ function aplicarFiltrosTarefas(query: Query, filtros: FiltrosRelatorio) {
   return query;
 }
 
-function aplicarFiltrosAtividade(query: Query, filtros: FiltrosRelatorio) {
+function aplicarFiltrosAtividade<T extends Filtravel<T>>(query: T, filtros: FiltrosRelatorio) {
   if (filtros.obra) query = query.eq("tarefas.obra_id", filtros.obra);
   if (filtros.responsavel)
     query = query.eq("tarefas.responsavel_id", filtros.responsavel);

@@ -54,7 +54,7 @@ function valorNumerico(valor: unknown): number | null {
   return null;
 }
 
-function composicaoDesatualizada(versao: string | null, atualizadoEm: string | undefined): boolean {
+export function composicaoDesatualizada(versao: string | null, atualizadoEm: string | undefined): boolean {
   // Sem versao registrada ou sem a composicao na obra nao da para confirmar
   // que o vinculo esta atual; tratamos como desatualizado.
   if (versao == null || atualizadoEm == null) return true;

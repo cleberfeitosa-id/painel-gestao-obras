@@ -1,4 +1,6 @@
+import { AvancoOrcamento } from "@/features/bim/avanco-orcamento";
 import Link from "next/link";
+import { visualizadorAtivo } from "@/features/bim/disponibilidade";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
@@ -37,7 +39,13 @@ export default async function OrcamentoDetalhePage({ params }: { params: Promise
           <ArrowLeft className="h-4 w-4" />Voltar para orçamentos
         </Link>
         <h1 className="mt-2 text-2xl font-bold">{orcamento.nome}</h1>
+        {visualizadorAtivo(id) && (
+          <Link href={`/obras/${id}/bim?orcamento=${orcamentoId}`} className="text-sm font-medium text-azul-600 hover:underline">
+            Conferir no modelo IFC e gerar memorial
+          </Link>
+        )}
       </div>
+      {visualizadorAtivo(id) && <AvancoOrcamento obra={id} orcamento={orcamentoId} />}
       <EditorOrcamento
         obraId={id}
         orcamentoId={orcamentoId}

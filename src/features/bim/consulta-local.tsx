@@ -5,6 +5,9 @@ import {
   PARTE_IFC,
   type ModeloIfc,
 } from "@/features/bim/arquivo-ifc";
+import { lerCacheIfc } from "@/features/bim/cache-ifc";
+import type { EntradaIfc } from "@/features/bim/derivado-ifc";
+import { baixarModeloIfc } from "@/features/bim/transporte-ifc";
 import { agruparPorBase, type DisciplinaIfc } from "@/features/bim/disciplinas";
 import { formatarTamanho } from "@/lib/utils";
 import {
@@ -19,7 +22,7 @@ import { RelatorioImportacao } from "@/features/bim/relatorio-importacao";
 import type { RevisaoObra } from "@/features/bim/relatorio";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Box, CloudUpload, FolderOpen, X } from "lucide-react";
 const Comparacao = dynamic(() => import("@/features/bim/comparacao"), {
   ssr: false,
@@ -45,7 +48,7 @@ export default function ConsultaLocal({
   revisoes: RevisaoObra[];
   indisponivel: boolean;
 }) {
-  const [arquivo, abrir] = useState<File>();
+  const [arquivo, abrir] = useState<EntradaIfc>();
   const [chave, mudar] = useState(0);
   const [indice, selecionar] = useState(0);
   const [busy, aguardar] = useState(false);
@@ -62,40 +65,62 @@ export default function ConsultaLocal({
   const opcoes = unicos.filter((m) => m.hash !== modelo?.hash);
   const marcados = opcoes.filter((m) => selecionados.includes(m.hash));
   const grupos = agruparPorBase(pares);
-  async function baixar(origem: ModeloIfc) {
-    const urls = await abrirModelo(obra.id, origem);
-    if (!urls) throw Error();
-    const partes = [];
-    for (const [i, url] of urls.entries()) {
-      if (!url) throw Error();
-      informar(`${origem.nome} · parte ${i + 1} de ${urls.length}…`);
-      const resposta = await fetch(url, {
-        cache: "no-store",
-        credentials: "omit",
-        referrerPolicy: "no-referrer",
-      });
-      if (!resposta.ok) throw Error();
-      partes.push(await resposta.blob());
-    }
-    const arquivo = new File(partes, origem.nome);
-    if (
-      arquivo.size !== origem.tamanho ||
-      (await hashIfc(await arquivo.arrayBuffer())) !== origem.hash
-    )
-      throw Error();
-    return arquivo;
+  const requisicao = useRef<AbortController | null>(null);
+  useEffect(() => () => requisicao.current?.abort(), [escopo]);
+
+  function iniciar(comparacao = false) {
+    requisicao.current?.abort();
+    const controle = new AbortController();
+    requisicao.current = controle;
+    aguardar(true);
+    avisar("");
+    informar("Verificando modelo…");
+    // Carregar o codigo 3D durante a autorizacao e a transferencia.
+    if (comparacao) void import("@/features/bim/comparacao").catch(() => {});
+    else void import("@/features/bim/visualizador").catch(() => {});
+    return controle.signal;
   }
+  function finalizar(signal: AbortSignal) {
+    if (requisicao.current?.signal !== signal) return;
+    requisicao.current = null;
+    aguardar(false);
+    informar("");
+  }
+  async function autorizar(origem: ModeloIfc, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const acesso = await abrirModelo(obra.id, origem, escopo);
+    signal.throwIfAborted();
+    if (!acesso) throw Error("Modelo indisponivel");
+    return acesso;
+  }
+  function baixar(origem: ModeloIfc, urls: string[], signal: AbortSignal) {
+    return baixarModeloIfc(origem, urls, signal, (n, total) => {
+      informar(
+        n === total
+          ? "Verificando integridade…"
+          : `${origem.nome} · ${n} de ${total} partes baixadas…`,
+      );
+    });
+  }
+  async function disciplina(origem: ModeloIfc, signal: AbortSignal) {
+    const { urls } = await autorizar(origem, signal);
+    return (await baixar(origem, urls, signal)).original;
+  }
+
   async function sobrepor(grupo?: { base: string; moveis: string[] }) {
     const base = grupo ? unicos.find((m) => m.hash === grupo.base) : modelo;
     const moveis = grupo
       ? unicos.filter((m) => grupo.moveis.includes(m.hash))
       : marcados;
     if (!base || !moveis.length) return;
-    aguardar(true);
-    avisar("");
+    const signal = iniciar(true);
     try {
       const camadas: DisciplinaIfc[] = [
-        { arquivo: await baixar(base), hash: base.hash, salvo: null },
+        {
+          arquivo: await disciplina(base, signal),
+          hash: base.hash,
+          salvo: null,
+        },
       ];
       for (const movel of moveis) {
         const salvo = await lerCompatibilizacao(obra.id, {
@@ -103,25 +128,28 @@ export default function ConsultaLocal({
           movel: movel.hash,
         });
         if (grupo && !salvo) throw Error();
-        camadas.push({ arquivo: await baixar(movel), hash: movel.hash, salvo });
+        camadas.push({
+          arquivo: await disciplina(movel, signal),
+          hash: movel.hash,
+          salvo,
+        });
       }
+      signal.throwIfAborted();
       escolher(modelos.indexOf(base));
       selecionarIfcs(moveis.map((m) => m.hash));
       comparar(camadas);
     } catch {
+      if (signal.aborted) return;
       avisar(
         "Falha ao abrir os modelos ou ajustes da obra. Atualize a página e tente novamente.",
       );
     } finally {
-      aguardar(false);
-      informar("");
+      finalizar(signal);
     }
   }
   async function transferir(origem: File[] | ModeloIfc) {
-    aguardar(true);
-    avisar("");
+    const signal = iniciar();
     try {
-      informar("Verificando modelo…");
       if (Array.isArray(origem)) {
         const falhas: string[] = [];
         let primeiro: { arquivo: File; hash: string } | undefined;
@@ -130,6 +158,7 @@ export default function ConsultaLocal({
           informar(etapa);
           try {
             const erro = await erroArquivoIfc(arquivo);
+            signal.throwIfAborted();
             if (erro || arquivo.name.length > 180) {
               falhas.push(
                 arquivo.name +
@@ -139,17 +168,20 @@ export default function ConsultaLocal({
               continue;
             }
             const hash = await hashIfc(await arquivo.arrayBuffer());
+            signal.throwIfAborted();
             const urls = await prepararModelo(obra.id, {
               hash,
               tamanho: arquivo.size,
               nome: arquivo.name,
             });
+            signal.throwIfAborted();
             if (!urls) throw Error();
             for (const [i, url] of urls.entries()) {
               if (!url) continue;
               informar(`${etapa} · parte ${i + 1} de ${urls.length}`);
               const resposta = await fetch(url, {
                 method: "PUT",
+                signal,
                 headers: { "Content-Type": "application/octet-stream" },
                 body: arquivo.slice(i * PARTE_IFC, (i + 1) * PARTE_IFC),
                 credentials: "omit",
@@ -159,10 +191,13 @@ export default function ConsultaLocal({
             }
             primeiro ??= { arquivo, hash };
           } catch {
+            signal.throwIfAborted();
             falhas.push(arquivo.name + " — selecione novamente para retomar.");
           }
         }
+        signal.throwIfAborted();
         const lista = await listarModelos(obra.id);
+        signal.throwIfAborted();
         if (!lista) throw Error();
         atualizar(lista.modelos);
         definirPares(lista.pares);
@@ -173,32 +208,47 @@ export default function ConsultaLocal({
         if (falhas.length)
           return avisar("Falhas no envio. " + falhas.join(" "));
         if (!primeiro || i < 0) throw Error();
-        abrir(primeiro.arquivo);
+        const { segredo } = await autorizar(lista.modelos[i], signal);
+        abrir({
+          name: primeiro.arquivo.name,
+          original: primeiro.arquivo,
+          hash: primeiro.hash,
+          segredo,
+        });
       } else {
-        abrir(await baixar(origem));
+        const { urls, segredo } = await autorizar(origem, signal);
+        const { hash, nome: name } = origem;
+        const derivado = await lerCacheIfc(escopo, hash, segredo);
+        signal.throwIfAborted();
+        if (derivado) abrir({ name, hash, derivado });
+        else {
+          const validado = await baixar(origem, urls, signal);
+          signal.throwIfAborted();
+          abrir({ name, ...validado, segredo });
+        }
       }
       mudar((n) => n + 1);
     } catch {
+      if (signal.aborted) return;
       avisar(
         Array.isArray(origem)
           ? "Não foi possível confirmar o envio. Selecione o mesmo IFC para retomar."
           : "Falha ao baixar ou verificar o IFC. Atualize a página e tente novamente.",
       );
     } finally {
-      informar("");
-      aguardar(false);
+      finalizar(signal);
     }
   }
   const rev = revisoes[indice];
   async function carregar(r?: RevisaoObra) {
-    aguardar(true);
-    avisar("");
+    const signal = iniciar();
     try {
       const url = r
         ? await abrirRevisao(obra.id, r.id)
         : "/ifc-v1/exemplo-quadro.ifc";
       if (!url) throw Error();
       const resposta = await fetch(url, {
+        signal,
         cache: "no-store",
         credentials: "omit",
         referrerPolicy: "no-referrer",
@@ -212,14 +262,22 @@ export default function ConsultaLocal({
         )
           throw Error();
       }
-      abrir(new File([bytes], r?.nome_arquivo ?? "Exemplo elétrico.ifc"));
+      signal.throwIfAborted();
+      const name = r?.nome_arquivo ?? "Exemplo elétrico.ifc";
+      abrir({
+        original: new File([bytes], name),
+        name,
+        bytes,
+        hash: r?.checksum_sha256,
+      });
       mudar((n) => n + 1);
     } catch {
+      if (signal.aborted) return;
       avisar(
         "Não foi possível verificar ou abrir o modelo. Atualize a página e tente novamente.",
       );
     } finally {
-      aguardar(false);
+      finalizar(signal);
     }
   }
   if (disciplinas)
@@ -264,7 +322,7 @@ export default function ConsultaLocal({
           const f = e.currentTarget.files?.[0];
           e.currentTarget.value = "";
           if (f) {
-            abrir(f);
+            abrir({ original: f, name: f.name });
             mudar((n) => n + 1);
           }
         }}
@@ -324,7 +382,13 @@ export default function ConsultaLocal({
         </div>
       </div>
       {arquivo ? (
-        <Visualizador key={chave} arquivo={arquivo} escopo={escopo} />
+        <Visualizador
+          key={chave}
+          obra={obra}
+          podeOrcar={nuvem?.podeEnviar ?? false}
+          arquivo={arquivo}
+          escopo={escopo}
+        />
       ) : (
         <div className="centro vidro inicio-ifc">
           <Box />
@@ -497,7 +561,22 @@ export default function ConsultaLocal({
               </small>
             </>
           )}
-          {busy && <p role="status">{progresso || "Verificando modelo…"}</p>}
+          {busy && (
+            <>
+              <p role="status">{progresso || "Verificando modelo…"}</p>
+              <button
+                onClick={() => {
+                  const atual = requisicao.current;
+                  if (atual) {
+                    atual.abort();
+                    finalizar(atual.signal);
+                  }
+                }}
+              >
+                Cancelar transferência
+              </button>
+            </>
+          )}
           {erro && <p role="alert">{erro}</p>}
           {seletor}
           <small>

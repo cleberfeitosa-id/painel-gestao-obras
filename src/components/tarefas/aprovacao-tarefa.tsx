@@ -1,5 +1,7 @@
 "use client";
 
+import { avisarAvanco } from "@/features/bim/avisar-avanco";
+
 import { useState, useTransition } from "react";
 import { Botao, Modal, AreaTexto } from "@/components/ui";
 import { avaliarTarefa, reverterAprovacao } from "@/app/(protegido)/tarefas/acoes";
@@ -31,6 +33,7 @@ export function AprovacaoTarefa({
     iniciarTransicao(async () => {
       const resultado = await avaliarTarefa(tarefaId, "aprovado");
       if (resultado.erro) setErro(resultado.erro);
+      else avisarAvanco();
     });
   }
 
@@ -41,6 +44,7 @@ export function AprovacaoTarefa({
       if (resultado.erro) {
         setErro(resultado.erro);
       } else {
+        avisarAvanco();
         setModalReprovar(false);
         setMotivo("");
       }
@@ -54,6 +58,7 @@ export function AprovacaoTarefa({
       if (resultado.erro) {
         setErro(resultado.erro);
       } else {
+        avisarAvanco();
         setModalReverter(false);
       }
     });

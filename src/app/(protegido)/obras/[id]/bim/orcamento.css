@@ -1,0 +1,248 @@
+.inspecao-ifc {
+  .cena.com-orcamento {
+    right: 436px;
+    @media (max-width: 850px) {
+      right: 0;
+    }
+  }
+  .reabrir-orc {
+    position: fixed;
+    bottom: 84px;
+    right: 16px;
+    z-index: 3;
+    background: #08685e;
+    color: white;
+    &:hover {
+      background: #09534e;
+    }
+  }
+  .consultar.abrir-orcamento {
+    top: 76px;
+  }
+  button.vincular-orcamento {
+    width: 100%;
+    justify-content: space-between;
+    color: #075f56;
+    background: #e0f1ec;
+    margin-bottom: 12px;
+  }
+  .consulta.orcamento-ifc {
+    width: min(414px, calc(100vw - 24px));
+    font-size: 13px;
+    h2 {
+      font-weight: 650;
+    }
+    header button {
+      padding: 9px;
+    }
+    .rolagem {
+      padding: 12px;
+    }
+    small {
+      font-size: 11px;
+      letter-spacing: 0.01em;
+    }
+    p {
+      margin: 4px 0;
+    }
+    select {
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .recorte-orc {
+      margin: 8px 0;
+    }
+    .recorte-orc select {
+      width: 46%;
+      margin: 0;
+      padding: 7px;
+    }
+    .resumo-orc {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 2px;
+      margin: 10px 0;
+    }
+    .resumo-orc button {
+      flex-direction: column;
+      gap: 2px;
+      padding: 7px 1px;
+      font-size: 11px;
+    }
+    .resumo-orc b {
+      font-size: 17px;
+      font-variant-numeric: tabular-nums;
+    }
+    .resumo-orc button:not([aria-pressed="true"]) {
+      background: #edf3f5;
+      color: #2c4a5e;
+    }
+    .nota-orc {
+      font-size: 12px;
+      color: #496272;
+    }
+    .exportar-orc {
+      gap: 2px;
+      margin-top: 6px;
+      flex-wrap: wrap;
+    }
+    .exportar-orc b {
+      flex: 1;
+    }
+    .exportar-orc button,
+    .peca-orc button {
+      padding: 9px 7px;
+    }
+    .exportar-orc svg,
+    .peca-orc svg {
+      width: 16px;
+      height: 16px;
+    }
+    .grupo-orc {
+      border-radius: 12px;
+      border: 1px solid #cbdbe0;
+      background: #fff;
+      padding: 10px 12px;
+      margin: 9px 0;
+    }
+    .titulo-grupo {
+      width: 100%;
+      text-align: left;
+      justify-content: space-between;
+      padding: 4px 0 7px;
+      line-height: 1.4;
+    }
+    .titulo-grupo strong {
+      display: block;
+      font-size: 13px;
+      margin-top: 3px;
+    }
+    .titulo-grupo[aria-expanded="true"] svg {
+      transform: rotate(180deg);
+    }
+    .equacao {
+      display: block;
+      font-variant-numeric: tabular-nums;
+      color: #00675c;
+      background: #e5f5ef;
+      border-radius: 7px;
+      padding: 6px 8px;
+      margin: 4px 0;
+    }
+    .excedente,
+    [role="alert"] {
+      color: #904608;
+      background: #fff2de;
+      border-radius: 6px;
+      padding: 6px;
+    }
+    .acoes-orc {
+      display: flex;
+      gap: 3px;
+      flex-wrap: wrap;
+      justify-content: start;
+      color: #005e54;
+    }
+    .peca-orc {
+      margin-top: 8px;
+      border-top: 1px solid #d8e3e6;
+      padding-top: 6px;
+    }
+    .peca-orc .linha button {
+      flex-shrink: 0;
+    }
+    details {
+      font-size: 12px;
+      margin: 8px 0;
+    }
+    summary {
+      cursor: pointer;
+      color: #34556b;
+    }
+    .escolher-linha {
+      background: #eef4f7;
+      padding: 9px;
+      border-radius: 8px;
+    }
+    .escolher-linha input {
+      width: 100%;
+      background: white;
+      padding: 8px;
+      border: 1px solid #cbdbe0;
+      border-radius: 6px;
+      margin: 6px 0;
+    }
+    .candidatas {
+      max-height: 180px;
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+    .candidatas button {
+      text-align: left;
+      display: block;
+      font-size: 12px;
+      width: 100%;
+    }
+    .candidatas b {
+      display: block;
+    }
+    @media (max-width: 400px) {
+      .rolagem {
+        padding: 9px;
+      }
+      .grupo-orc {
+        padding: 9px;
+      }
+      .resumo-orc button {
+        font-size: 10px;
+      }
+      .exportar-orc button {
+        gap: 3px;
+        padding: 9px 4px;
+      }
+      .recorte-orc select {
+        padding: 7px 2px;
+      }
+    }
+  }
+}
+
+.inspecao-ifc .consulta.orcamento-ifc {
+  .grupos-ifc {
+    min-width: 0;
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+  .ambiente-ifc {
+    display: block;
+    padding: 5px 0;
+    color: #09665f;
+    border-bottom: 1px solid #d3e4df;
+  }
+  .avanco-ifc {
+    background: #e7f2fc;
+    color: #124a71;
+    padding: 7px;
+    border-radius: 7px;
+    font-weight: 650;
+  }
+  .atribuir-ifc {
+    color: #076559;
+    background: #ecf5f3;
+    margin: 6px 0;
+    width: 100%;
+  }
+  .escolher-linha label {
+    display: block;
+    margin-top: 6px;
+  }
+  a {
+    color: #076559;
+    text-decoration: underline;
+  }
+  [role="status"]:not(:empty) {
+    padding: 6px 0;
+    font-weight: 550;
+  }
+}

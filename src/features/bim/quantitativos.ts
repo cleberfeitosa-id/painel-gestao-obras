@@ -14,6 +14,7 @@ export type Elemento = {
   nome: string;
   classe: string;
   local: string;
+  ambiente?: string;
   origem?: string;
   nivel?: string;
   cota?: number;
@@ -48,6 +49,7 @@ type Linha = {
   Elevation?: { value: number };
   type: number;
   Name?: { value: string };
+  LongName?: { value: string };
   GlobalId?: { value: string };
   Description?: { value: string };
   Tag?: { value: string };
@@ -346,10 +348,17 @@ export function lerModelo(
     let atual = pai.get(exp);
     const locais: string[] = [];
     let origem: string | undefined,
+      ambiente: string | undefined,
       cota: number | undefined,
       edificio: string | undefined;
     for (let i = 0; atual && i < 32; i++) {
       const o = ler(atual);
+      if (o?.type === IFC.IFCSPACE && !ambiente) {
+        const sala = o.Name?.value?.trim(), descricao = o.LongName?.value?.trim();
+        ambiente = sala && descricao && sala !== descricao
+          ? sala + " · " + descricao
+          : sala || descricao;
+      }
       if (
         o &&
         [IFC.IFCBUILDINGSTOREY, IFC.IFCBUILDING].includes(o.type) &&
@@ -440,6 +449,7 @@ export function lerModelo(
       origem: origem ?? edificio ?? "Sem origem identificada",
       cota,
       local: locais.join(" / ") || "Sem pavimento",
+      ambiente,
       tipo,
       campos: dados,
       materiais,

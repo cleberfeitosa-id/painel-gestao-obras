@@ -1,4 +1,5 @@
 "use server";
+import { createHmac } from "node:crypto";
 import {
   esquemaPar,
   esquemaAjuste,
@@ -52,10 +53,14 @@ async function acessoModelos(obra: string) {
   if (!user) return null;
   const [{ data: permitida }, { data: perfil }] = await Promise.all([
     cliente.from("obras").select("id").eq("id", obra).single(),
-    cliente.from("perfis").select("papel").eq("id", user.id).single(),
+    cliente.from("perfis").select("ativo,papel").eq("id", user.id).single(),
   ]);
-  if (permitida?.id !== obra || !perfil) return null;
-  return { podeEnviar: perfil.papel === "admin" || perfil.papel === "gestor" };
+  if (permitida?.id !== obra || !perfil?.ativo) return null;
+  return {
+    podeEnviar: perfil.papel === "admin" || perfil.papel === "gestor",
+    cliente,
+    escopo: user.id + ":" + obra,
+  };
 }
 
 export async function listarModelos(obra: string) {
@@ -74,7 +79,11 @@ export async function listarModelos(obra: string) {
     if (data.length < 100) break;
   }
   const modelos = modelosCompletos(objetos);
-  return { ...acesso, modelos, pares: listarPares(objetos, modelos) };
+  return {
+    podeEnviar: acesso.podeEnviar,
+    modelos,
+    pares: listarPares(objetos, modelos),
+  };
 }
 
 export async function prepararModelo(obra: string, modelo: ModeloIfc) {
@@ -93,15 +102,48 @@ export async function prepararModelo(obra: string, modelo: ModeloIfc) {
   );
 }
 
-export async function abrirModelo(obra: string, modelo: ModeloIfc) {
+export async function abrirModelo(
+  obra: string,
+  modelo: ModeloIfc,
+  escopo: string,
+) {
   const m = esquemaModelo.safeParse(modelo);
-  if (!m.success || !(await acessoModelos(obra))) return null;
-  const caminhos = partesModelo(m.data).map((p) => obra + "/" + p.nome);
-  const { data, error } = await createAdminClient()
-    .storage.from(BUCKET)
-    .createSignedUrls(caminhos, 300);
-  if (error) return null;
-  return caminhos.map((c) => data.find((d) => d.path === c)?.signedUrl);
+  if (!m.success) return null;
+  const acesso = await acessoModelos(obra);
+  if (!acesso || acesso.escopo !== escopo) return null;
+  const partes = partesModelo(m.data);
+  const caminhos = partes.map((p) => obra + "/" + p.nome);
+  const bucket = createAdminClient().storage.from(BUCKET);
+  const [lista, assinadas] = await Promise.all([
+    bucket.list(obra, { search: prefixoModelo(m.data) }),
+    bucket.createSignedUrls(caminhos, 300),
+  ]);
+  if (lista.error || assinadas.error) return null;
+  const urls: string[] = [];
+  const versoes = [];
+  for (const [i, parte] of partes.entries()) {
+    const objeto = lista.data.find((o) => o.name === parte.nome);
+    const url = assinadas.data.find((d) => d.path === caminhos[i])?.signedUrl;
+    if (objeto?.metadata?.size !== parte.tamanho || !url) return null;
+    urls.push(url);
+    versoes.push([objeto.id, objeto.updated_at]);
+  }
+
+  // getUser e RLS ja autorizaram a abertura. A sessao fornece apenas
+  // material criptografico efemero, sem enviar o token ao visualizador.
+  let segredo: string | undefined;
+  try {
+    const { data } = await acesso.cliente.auth.getSession();
+    if (data.session?.access_token)
+      segredo = createHmac("sha256", data.session.access_token)
+        .update(
+          JSON.stringify(["derivado-ifc-1", escopo, m.data.hash, versoes]),
+        )
+        .digest("hex");
+  } catch {
+    // A abertura continua sem persistencia local.
+  }
+  return { urls, segredo };
 }
 
 export async function lerCompatibilizacao(obra: string, par: ParIfc) {

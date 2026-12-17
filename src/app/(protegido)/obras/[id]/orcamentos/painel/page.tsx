@@ -1,3 +1,5 @@
+import { AvancoOrcamento } from "@/features/bim/avanco-orcamento";
+import { visualizadorAtivo } from "@/features/bim/disponibilidade";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, BarChart3 } from "lucide-react";
@@ -96,6 +98,7 @@ export default async function PainelFinanceiroObraPage({
         </p>
       </div>
 
+      {visualizadorAtivo(id) && <AvancoOrcamento obra={id} />}
       {linhas.length === 0 ? (
         <EstadoVazio
           icone={<BarChart3 className="h-8 w-8" />}

@@ -105,6 +105,7 @@ const paleta = [
   "#728394",
 ];
 type Props = {
+  orcar?: (itens: Elemento[], servico: Servico) => void;
   extra?: Camada;
   percurso: Elemento[];
   legenda: string;
@@ -125,6 +126,7 @@ type Props = {
   fechar: () => void;
 };
 export default function Consulta({
+  orcar,
   itens,
   escopo: escopoLocal,
   sha,
@@ -563,6 +565,17 @@ export default function Consulta({
         className="rolagem"
         key={atual?.exp ?? JSON.stringify([aberto, eletrica, caminho, versao])}
       >
+        {orcar && (atual || lista.length > 0) && (
+          <button
+            className="vincular-orcamento"
+            onClick={() =>
+              orcar(atual ? [atual] : lista, atual ? servicoItem : servico)
+            }
+          >
+            Orçamento e memorial · {atual ? "1 peça" : lista.length + " peças"}
+            <ChevronRight />
+          </button>
+        )}
         {atual ? (
           <>
             <small>{classe(atual.classe)}</small>

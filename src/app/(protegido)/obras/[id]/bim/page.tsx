@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import ConsultaLocal from "@/features/bim/consulta-local";
 import "./ifc.css";
+import "./orcamento.css";
 
 export default async function ModeloIfc({
   params,
@@ -36,6 +37,7 @@ export default async function ModeloIfc({
     }) ?? [];
   return (
     <ConsultaLocal
+      key={user.id + ":" + obra.id}
       nuvem={nuvem}
       revisoes={revisoes}
       indisponivel={lista === undefined}

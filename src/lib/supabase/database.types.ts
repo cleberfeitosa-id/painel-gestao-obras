@@ -6,6 +6,14 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[]
 
+type EventoAssociacaoIfc = {
+  obra_id:string; orcamento_id:string; versao:number; sha:string; modelo:string;
+  servico:string; guid:string; sequencia:number; decisao:"conferir"|"excluir"|"restaurar";
+  item_id:string|null; composicao_id:string|null; composicao_versao:string|null;
+  tarefa_id:string|null; quantidade:number; unidade:string; ambiente:string; pavimento:string;
+  memoria:Json; autor_id:string; criado_em:string;
+}
+
 export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
@@ -14,6 +22,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      ifc_associacoes: {
+        Row: EventoAssociacaoIfc
+        Insert: Omit<EventoAssociacaoIfc, "criado_em"|"autor_id">
+        Update: never
+        Relationships: []
+      }
       solicitacoes_acesso: {
         Row: {
           id: string
@@ -1787,7 +1801,14 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      ifc_associacoes_atuais: {
+        Row: EventoAssociacaoIfc & {
+          autor:string|null; tarefa:string|null; status:StatusTarefa|null; aprovacao:AprovacaoTarefa|null;
+          orcamento:string; item:string|null; codigo:string|null; descricao:string|null; orcado:number|null;
+          vigente:boolean; duplicado:boolean; preco:number|null;
+        }
+        Relationships: []
+      }
     }
       Functions: {
       importar_huv_crato: {
