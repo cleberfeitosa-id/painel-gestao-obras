@@ -21,3 +21,9 @@ src/app/qa-planta/
 
 # Processador IFC executado fora da Vercel
 services/ifc-worker/
+
+# Historico do banco e laboratorios nao fazem parte do aplicativo
+banco/
+supabase/migrations/
+.planning/
+.worktrees/

@@ -1,0 +1,3 @@
+# O historico SQL tem assinaturas em bytes, inclusive no Windows.
+banco/**/*.sql text eol=lf
+supabase/migrations/*.sql text eol=lf

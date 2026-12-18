@@ -61,3 +61,7 @@ feature_list.json
 /public/ifc-v1/worker.min.mjs
 
 /services/ifc-worker/__pycache__/
+
+# Planejamento e experimentos locais
+/.planning/
+/.worktrees/

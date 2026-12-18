@@ -261,7 +261,8 @@ A referência de interação para as demais telas está em [Padrões de UI/UX](d
 │       ├── email.ts                         # Integração Resend
 │       └── utils.ts                         # Utilitários gerais
 ├── supabase/
-│   └── migrations/                          # 50 migrations SQL; históricos incluem 0002 duplicado
+│   └── migrations/                          # fila incremental conciliada com o projeto existente
+├── banco/                                   # referência, consulta de catálogo e legado não implantável
 ├── proxy.ts                                 # Interceptor de autenticação e sessão
 └── package.json
 ```
@@ -310,7 +311,7 @@ RESEND_FROM="Vasconcelos Engenharia <notificacoes@seudominio.com.br>"
    # Preencha as credenciais no .env.local
    ```
 
-3. **Não aplicar migrations de forma automática a um projeto Supabase existente**. O histórico versionado tem dois arquivos `0002` e não foi reconciliado com `supabase_migrations.schema_migrations` do ambiente. Antes de qualquer alteração, confirmar target e sequência de migrations, usar ambiente local isolado, revisar diff do schema e planejar backup/restore e rollback. `supabase db push` e SQL Editor podem modificar dados reais; não são comandos de onboarding neste README.
+3. **Banco existente:** siga o [procedimento de migrações](docs/historico-banco.md). `npm run banco:testar` reconstrói o esquema em memória sem acessar produção. A fila incremental não é um bootstrap; não rode SQL legado, reset ou push no projeto conectado.
 
 4. **Executar em modo de desenvolvimento**:
    ```bash
