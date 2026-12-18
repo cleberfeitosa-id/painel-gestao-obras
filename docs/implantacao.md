@@ -19,6 +19,14 @@ Isso é **direção de arquitetura, ainda não autorização para adicionar dado
 - O trigger live `handle_new_user()` ainda consulta `raw_user_meta_data.papel`. Como o endpoint público de signup foi removido e signup Auth fechado, esse caminho público está cortado; convites legítimos de admin continuam passando papel pela metadata. Reavaliar o trigger/provisionamento somente como etapa separada e após um caminho server-side explícito e testado.
 - Antes de ligar ou migrar uma instalação: consultar `supabase_migrations.schema_migrations`, comparar ao schema efetivo, policies/grants, funções, triggers e Storage. Nunca reordenar/regravar migrations aplicadas. Executar alteração de schema só com ambiente descartável/staging, backup restaurável, ensaio e aprovação.
 
+### Primeiro vínculo IFC de tarefa existente · 20261218094500
+
+A mudança substitui somente a função do gatilho `public.validar_ancora_ifc()`. Não cria associações em lote. A aplicação exige revisão ativa da obra, papel de gestão, versão atual e origem vazia. A função mantém inserções válidas e admite apenas o primeiro preenchimento na mesma obra sem trocar autoria, estado ou aprovação, registrando autor e data. Não confundir com associação de parcela ou aprovação financeira.
+
+- Revalidar projeto, histórico, definição anterior, gatilho ativo e permissões. Simular em diretório isolado com as versões conferidas no histórico; parar se aparecer outra migração. Não reparar o histórico com base apenas nos arquivos locais.
+- Em laboratório, com `@electric-sql/pglite` 0.3.14 instalado separadamente, executar `node tests/integration/vinculos-ifc.mjs /caminho/absoluto/para/pglite/dist/index.js`. O ensaio verifica, entre outros casos, reversão, reinstalação, papel, identidade e duplicidade. Não substitui conferir backup recuperável, restauração isolada e aplicação autorizada.
+- Após implantação, conferir histórico, corpo da função, ACL, RLS, gatilho e contagens agregadas, sem escrever tarefas para testar. Se necessário, reverter a aplicação e preparar **nova migração** que restaure apenas a definição anterior previamente conferida (`20261217141000`, `CREATE OR REPLACE`). Não remover coluna, âncoras, nem reexecutar a migração original. Não descartar vínculos legítimos feitos após a publicação.
+
 ## Variáveis de ambiente
 
 Obrigatórias no ambiente da aplicação:

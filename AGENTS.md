@@ -1,11 +1,17 @@
 # PAINEL DE GESTÃO DE OBRAS — PROJECT KNOWLEDGE BASE
 
-**Guia revisado:** 2026-12-01
+**Guia revisado:** 2026-12-18 (IFC e UX; inventário histórico de 01/12)
 **Baseline histórica:** `3eb9e9b`; sempre revalidar branch/status atuais antes de agir.
 **Fonte da verdade:** código/migrations versionados; este guia não é inventário exaustivo nem prova do ambiente Supabase conectado.
 
 ## OVERVIEW
 Painel web p/ gestão de obras da Vasconcelos Engenharia: obras, plantas em PDF com calibragem de escala, tarefas georreferenciadas, levantamento quantitativo (3D/circuitos/descidas), medições com catálogo de preços, calendário e relatório diário (RDO). Next.js 16 (App Router, Server Components/Server Actions) + TypeScript + Tailwind v4 + Supabase (Postgres/RLS/Auth/Storage) + Resend, hospedado na Vercel.
+
+## Retomada e consistência do produto
+
+- Antes de mudar uma tela, ler `docs/ui-ux.md`. O Modelo IFC é a referência de **interação**, não uma folha de estilos a copiar: contexto, escopo explícito, uma operação por vez, consequência e retorno. Aplicar por jornada, sem importar o canvas nos demais módulos.
+- No Obsidian `all-of-me` (quando disponível), começar em `Painel de Gestão de Obras/Próximas intervenções.md`. A nota aponta para o plano diretor, o contrato de experiência e os critérios da demanda. Confirmar sempre `git status -sb`, `origin/main`, deployment e migrações reais; não presumir que um checkout antigo ou uma nota histórica sejam a versão atual.
+- IFC: `src/features/bim/` + `src/app/(protegido)/obras/[id]/bim/`. Acesso é validado no servidor. Rascunhos de alinhamento e detalhe do memorial são locais; não são vínculo da equipe, aprovação, execução ou medição. A migração `20261218094500` permite **só o primeiro** preenchimento da origem espacial. Não reexecutar a pasta inteira.
 
 ## STRUCTURE
 ```

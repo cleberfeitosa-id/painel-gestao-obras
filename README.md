@@ -22,6 +22,7 @@ Sistema web integrado para planejamento, fiscalização de campo, levantamento q
    - [6. Medições e Pagamentos](#6-medições-e-pagamentos)
    - [7. Planejamento e Calendário](#7-planejamento-e-calendário)
    - [8. Relatório Diário de Obra (RDO)](#8-relatório-diário-de-obra-rdo)
+   - [9. Modelo IFC e conferência de serviços](#9-modelo-ifc-e-conferência-de-serviços)
 5. [Decisões Técnicas e Padrões de Projeto](#decisões-técnicas-e-padrões-de-projeto)
 6. [Estrutura de Diretórios](#estrutura-de-diretórios)
 7. [Variáveis de Ambiente](#variáveis-de-ambiente)
@@ -190,6 +191,16 @@ Módulo CAD-like especializado para orçamentação e extração quantitativa di
 - **Impressão Profissional**: Layout otimizado para exportação PDF de alta resolução diretamente pela engine de impressão do navegador (`react-to-print`).
 
 ---
+
+### 9. Modelo IFC e conferência de serviços
+
+Em **Obras → obra → Modelo IFC**, abra uma revisão autorizada. `BIM_VIEWER_ENABLED` e `BIM_VIEWER_OBRAS` controlam disponibilidade no servidor, não autorização. Mudar entre 3D, planta e comparação não muda a seleção. **Isolar** muda a vista; **Usar como seleção** muda as peças de trabalho.
+
+- **Quantitativos**: escolha Seleção, Filtro ou Modelo, confira propriedade, unidade, cobertura e parcelas. **Planejar frente de serviço** usa a composição compatível para simular recursos diretos e viagens, sem emitir pedidos ou medir.
+- **Orçamento → Memória de cálculo**: compare os vínculos do modelo ou um recorte com o orçamento e, opcionalmente, um memorial textual no padrão UFCA. A leitura do PDF é local. Confira página, detalhe e peças antes de imprimir ou exportar CSV. Uma correspondência sugerida não atesta exequibilidade. O rascunho do detalhe fica no navegador; o aceite do quantitativo é outro fluxo.
+- **Tarefas**: criar, retomar ou indicar o primeiro vínculo espacial de uma tarefa existente. Não confundir com a associação de uma parcela orçamentária. O primeiro vínculo exige a função da migração `20261218094500`, sem retroatividade automática. Ver [implantação](docs/implantacao.md) e `tests/integration/vinculos-ifc.mjs` (Postgres isolado, separado de `npm test`).
+
+A referência de interação para as demais telas está em [Padrões de UI/UX](docs/ui-ux.md). Em `npm run dev`, o Agentation permite anotações locais; não compartilhar dados da obra ao copiar comentários. Não é uma ferramenta de produção.
 
 ## Decisões Técnicas e Padrões de Projeto
 
