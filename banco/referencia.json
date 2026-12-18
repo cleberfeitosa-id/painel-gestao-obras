@@ -1,0 +1,23 @@
+{
+  "fila": [
+    "0001_schema_inicial.sql",
+    "0002_executor_supervisor_convites.sql",
+    "20261217025645_vinculos_ifc_tarefas.sql",
+    "20261217141000_selecao_e_aprovacao_ifc.sql",
+    "20261217180225_compras_saldo_ifc.sql",
+    "20261217220212_proteger_historico_perfil.sql",
+    "20261218094500_primeiro_vinculo_ifc.sql"
+  ],
+  "arquivos": "89510c19d40eed07f58da7b2ab71b4211eb63b7b8d129aca17b52116e48c87fc",
+  "catalogo": {
+    "colunas": "30e968933b12f1df4f274d23ecadd3614362e15bd54710c5e0abe99110045e6a",
+    "enums": "ddefb90da2c46e6f1dc4c1fc826044a425d89f26ffed9ec76c2292f9e62f8de7",
+    "funcoes": "690d551207ddc834250d17ff359d558c24b72c7acf98b6ea24d0c6d03a0faa2a",
+    "gatilhos": "9227fba6c32db314bdc7a21140d1c724f4ee0cb6b9189b3a4e29e380890c853a",
+    "indices": "8f5a746f212dd14024046d740a4cdacd02841a4f7364e64e37a7a0b450c81bba",
+    "permissoes": "4653f4ff3e3bf968fc8c8b4dafccd459146b643f0414523fb5017e8aff407fdf",
+    "politicas": "0862a565001f3008d7e7585a82c47459e7adc129ff4ca0066538fae8622b091c",
+    "relacoes": "7e006438a0699b5d67e6d34c64ec3bf636426ae965b1b17ea5da6db759942be0",
+    "restricoes": "1fa9fd41d8449fce079a0b329632dd4f19afc2b193d2ebd56a8eb7faf6170c6b"
+  }
+}

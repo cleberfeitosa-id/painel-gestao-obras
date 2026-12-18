@@ -10,7 +10,7 @@
 
 ## Implantação
 
-1. Verifique o histórico remoto e o backup com restauração ensaiada. O histórico consultado em 15/12/2026 terminava em 0002 e há prefixos duplicados no repositório. Não reaplique a sequência antiga. Teste a migração isolada [0053](../supabase/migrations/0053_solicitacoes_acesso.sql) antes de promover a versão. Ela cria a fila restrita ao servidor e protege o perfil master existente. Não altera papéis ou permissões dos perfis.
+1. Confira o [procedimento de migrações](historico-banco.md). A fila restrita ao servidor e a proteção do perfil master da antiga [0053](../banco/legado/0053_solicitacoes_acesso.sql) foram identificadas na reconciliação. Não executar esse arquivo novamente.
 2. Mantenha o cadastro direto do Auth desativado. Configure NEXT_PUBLIC_APP_URL com a origem HTTPS da implantação e autorize o endereço completo terminado em /auth/confirmar nos redirecionamentos do Supabase. Confira também a URL do site e a entrega SMTP.
 3. Para evitar consumo do convite por pré-visualizações de e-mail, prefira no modelo de convite o link abaixo. A verificação só ocorre ao pressionar **Continuar**. Para recuperação, substitua invite por recovery. O callback também aceita o fluxo padrão com sessão no fragmento.
 

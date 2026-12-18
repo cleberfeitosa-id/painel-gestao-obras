@@ -8,6 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "playwright test tests/unit",
+    "banco:verificar": "node scripts/verificar-banco.mjs",
+    "banco:testar": "node --test tests/integration/banco/historico.test.mjs && npm run banco:verificar",
     "sprint:registrar": "node scripts/registro-sprint.mjs"
   },
   "dependencies": {
@@ -35,6 +37,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.3.14",
     "@playwright/test": "^1.63.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",

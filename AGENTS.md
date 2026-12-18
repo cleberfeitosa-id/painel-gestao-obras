@@ -19,7 +19,8 @@ Painel web p/ gestão de obras da Vasconcelos Engenharia: obras, plantas em PDF 
 ├── src/app/          # rotas (file-system); (protegido)/ = área autenticada; acoes.ts co-locados
 ├── src/components/   # ui/ (primitivos barrel) + layout/ + feature subfolders (plantas, tarefas, levantamento, medicao, etc.)
 ├── src/lib/          # lógica não-UI (supabase/, pdf/, levantamento/, datas.ts, email.ts, armazenamento.ts)
-├── supabase/migrations/  # arquivos SQL; a sequência inclui prefixo 0002 duplicado
+├── supabase/migrations/  # fila incremental do projeto existente; nao provisiona do zero
+├── banco/                # catalogo, referencia e legado fora da fila
 ├── tests/unit/       # Playwright Test runner, lógica pura TypeScript
 ├── scripts/          # registro seguro de sprint/patch e tarefas operacionais
 └── proxy.ts          # renovação de sessão e roteamento auth (Next 16 substituiu middleware.ts)
@@ -67,7 +68,7 @@ RLS/policies variam por tabela, operação e role; runtime/schema atuais NÃO im
 - Papel `admin`/`gestor`/`colaborador` e permissão financeira são escopados à única organização do perfil; não criar papel global implícito de administrador da plataforma. Suporte interno global, se necessário, é requisito separado e fechado explicitamente.
 - Direção de modelagem para avaliar: `organizacoes` e `perfis.organizacao_id` FK única, papel/financeiro no perfil; dados tenant-owned devem validar org pai, inclusive FKs, RPCs, Actions e Storage. A coluna exata e quais tabelas a carregam exigem mapa completo antes de escrever migration.
 - Fluxo de cadastro/onboarding multiempresa ainda não decidido nem implementado. Recomendações e alternativas estão na nota [[Proposta de arquitetura de organizações e isolamento]]; não confiar `user_metadata` para papel/tenant.
-- Nunca aplicar/renumerar migrations já existentes sem conhecer `supabase_migrations.schema_migrations` e testar backup/restore/rollback. Há dois arquivos `0002` distintos.
+- Antes de alterar o banco, ler `docs/historico-banco.md`. Nunca aplicar ou renumerar arquivos sem conferir `supabase_migrations.schema_migrations`, destino e backup/restore/rollback. As duas `0002` históricas estão separadas: só convites está na fila. Nunca devolver `banco/legado/` à fila; usar apenas novos timestamps e não mudar a referência para contornar divergências.
 
 ## CONVENTIONS
 - **Alias**: imports internos sempre `@/*` → `./src/*` (sem `baseUrl`).
@@ -99,6 +100,7 @@ RLS/policies variam por tabela, operação e role; runtime/schema atuais NÃO im
 ```bash
 npm install
 npm run dev                  # servidor local
+npm run banco:testar         # fila e esquema descartável, sem acesso remoto
 npm test                     # testes unitários sem Supabase/browser
 npm run sprint:registrar     # gates + registro sprintN + incremento patch em branch
 npm run build                # produção (roda type-check; NÃO roda lint)
