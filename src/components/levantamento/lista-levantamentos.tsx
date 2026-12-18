@@ -3,6 +3,8 @@
 import { PreviaLevantamento } from "./previa-levantamento";
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { VoltarModulo } from "@/components/obras/jornada";
 import {
   Boxes,
   ChevronRight,
@@ -37,7 +39,6 @@ interface ListaLevantamentosProps {
   obras: ObraRow[];
   plantas: PlantaRow[];
   calibracoes: PlantaCalibracaoRow[];
-  obraFiltroId?: string;
   podeEditar: boolean;
 }
 
@@ -46,11 +47,18 @@ export function ListaLevantamentos({
   obras,
   plantas,
   calibracoes,
-  obraFiltroId,
   podeEditar,
 }: ListaLevantamentosProps) {
   const [lista, setLista] = useState(levantamentosIniciais);
-  const [obraFiltro, setObraFiltro] = useState(obraFiltroId ?? "todas");
+  const params = useSearchParams();
+  const obraFiltro = params.get("obra") ?? "todas";
+  function filtrarObra(id: string) {
+    const query = new URLSearchParams(params);
+    if (id === "todas") query.delete("obra");
+    else query.set("obra", id);
+    query.delete("voltar");
+    window.history.replaceState(null, "", query.size ? `/levantamento?${query}` : "/levantamento");
+  }
   const [busca, setBusca] = useState("");
 
   const [modalNovoAberto, setModalNovoAberto] = useState(false);
@@ -114,6 +122,7 @@ export function ListaLevantamentos({
 
   return (
     <div className="space-y-6">
+      {obras.some((o) => o.id === obraFiltro) && <VoltarModulo modulo="levantamento" obra={obraFiltro} />}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-superficie-900">
@@ -125,34 +134,34 @@ export function ListaLevantamentos({
         </div>
 
         {podeEditar && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Botao
               variante="contorno"
               onClick={() => setModalUploadAberto(true)}
             >
               <Upload className="h-4 w-4" />
-              Enviar Planta
+              Enviar planta
             </Botao>
             <Botao
               variante="primario"
               onClick={() => setModalNovoAberto(true)}
             >
               <Plus className="h-4 w-4" />
-              Novo Levantamento
+              Novo levantamento
             </Botao>
           </div>
         )}
       </div>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center justify-between rounded-2xl bg-white p-4 border border-superficie-200 shadow-sm">
-        <div className="flex flex-1 items-center gap-3">
-          <div className="w-full sm:w-64">
+      <div className="rounded-xl border border-borda bg-fundo-card p-4">
+        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+          <div className="min-w-0">
             <Selecao
-              rotulo="Filtrar por Obra"
+              rotulo="Filtrar por obra"
               value={obraFiltro}
-              onChange={(e) => setObraFiltro(e.target.value)}
+              onChange={(e) => filtrarObra(e.target.value)}
             >
-              <option value="todas">Todas as Obras ({obras.length})</option>
+              <option value="todas">Todas as obras ({obras.length})</option>
               {obras.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.nome}
@@ -164,7 +173,7 @@ export function ListaLevantamentos({
           <div className="flex-1">
             <Campo
               rotulo="Buscar levantamento"
-              placeholder="Digite o nome, planta ou obra..."
+              placeholder="Nome, planta ou obra"
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
             />

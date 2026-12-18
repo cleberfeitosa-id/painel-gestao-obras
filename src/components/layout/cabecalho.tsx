@@ -1,8 +1,12 @@
 "use client";
 
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { ChevronRight, HardHat, LogOut } from "lucide-react";
+import { contextoNavegacao } from "@/lib/navegacao";
+import { GRUPOS } from "@/components/layout/navegacao";
 import { sair } from "@/app/login/acoes";
-import { Avatar } from "@/components/ui/avatar";
-import { LogoAplicacao } from "@/components/ui";
+import { Avatar, Botao, LogoAplicacao } from "@/components/ui";
 import { PAPEL_USUARIO } from "@/lib/domain/rotulos";
 import type { PerfilRow } from "@/lib/supabase/database.types";
 
@@ -11,30 +15,50 @@ interface CabecalhoProps {
 }
 
 export function Cabecalho({ perfil }: CabecalhoProps) {
+  const rota = usePathname();
+  const { atual, obra, seletor } = contextoNavegacao(rota, useSearchParams());
+  const grupo = GRUPOS.find((g) => g.itens.some((i) => i.chave === atual));
+  const item = grupo?.itens.find((i) => i.chave === atual);
   const papelRotulo = PAPEL_USUARIO[perfil.papel]?.rotulo ?? perfil.papel;
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-borda bg-white/80 backdrop-blur-sm px-4 sm:px-6 lg:px-8">
-      <div className="lg:hidden flex items-center pl-12">
-        <LogoAplicacao variante="horizontal" className="h-6 w-auto" />
+    <header className="nao-imprimir sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-borda bg-fundo-card px-4 sm:px-6 lg:px-8">
+      <div className="flex min-w-0 items-center pl-12 lg:hidden">
+        <LogoAplicacao variante="horizontal" className="h-6 w-auto max-w-full" />
       </div>
 
-      <div className="flex items-center gap-3 ml-auto">
-        <div className="text-right hidden sm:block">
-          <p className="text-sm font-medium text-superficie-900">
-            {perfil.nome}
-          </p>
+      {grupo && item && (
+        <div className="hidden items-center gap-2 text-sm text-superficie-600 lg:flex">
+          {obra && rota !== `/obras/${obra}` ? (
+            <Link
+              href={`/obras/${obra}`}
+              className="inline-flex min-h-11 items-center gap-2 font-medium hover:text-azul-700"
+            >
+              <HardHat aria-hidden className="size-4" /> Resumo da obra
+            </Link>
+          ) : (
+            grupo.titulo
+          )}
+          <ChevronRight aria-hidden className="size-4 text-superficie-400" />
+          <span className="font-semibold text-texto">{item.rotulo}</span>
+          {seletor && (
+            <>
+              <ChevronRight aria-hidden className="size-4 text-superficie-400" /> Escolher obra
+            </>
+          )}
+        </div>
+      )}
+      <div className="ml-auto flex min-w-0 items-center gap-2 sm:gap-3">
+        <div className="hidden min-w-0 text-right sm:block">
+          <p className="max-w-52 truncate text-sm font-medium text-superficie-900">{perfil.nome}</p>
           <p className="text-xs text-superficie-500">{papelRotulo}</p>
         </div>
         <Avatar nome={perfil.nome} tamanho="md" />
 
         <form action={sair}>
-          <button
-            type="submit"
-            className="ml-2 rounded-lg px-3 py-1.5 text-sm font-medium text-superficie-500 hover:text-superficie-700 hover:bg-superficie-100 transition-colors"
-          >
-            Sair
-          </button>
+          <Botao type="submit" variante="fantasma" className="px-2 sm:px-3">
+            <LogOut aria-hidden className="size-4" /> Sair
+          </Botao>
         </form>
       </div>
     </header>

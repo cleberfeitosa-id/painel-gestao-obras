@@ -2,6 +2,8 @@
 
 import { Fragment, useState } from "react";
 import Link from "next/link";
+import { LinkJornada, RetomarPosicao, useRetomarVista } from "@/components/obras/jornada";
+import { escopoSelecao } from "@/lib/jornada-obras";
 import { CheckSquare, MapPin, Clock, ChevronDown, ChevronRight } from "lucide-react";
 import {
   Cartao,
@@ -47,16 +49,17 @@ interface ListaTarefasProps {
   selecionadas: Set<string>;
   aoAlternarSelecao: (tarefaId: string) => void;
   aoAlternarVarias: (tarefasIds: string[], selecionar: boolean) => void;
-  aoAlternarTodas: () => void;
+  usuarioId: string;
+  aoRetomarSelecao: (ids: Set<string>) => void;
   aoLimparSelecao: () => void;
   tarefaDestaque: string | null;
   aoDestaque: (tarefaId: string | null) => void;
 }
 
 const COR_PRAZO: Record<string, string> = {
-  atrasado: "text-red-600",
-  hoje: "text-amber-600",
-  proximo: "text-amber-600",
+  atrasado: "text-perigo",
+  hoje: "text-aviso",
+  proximo: "text-aviso",
   ok: "text-superficie-500",
   sem_prazo: "text-superficie-400",
 };
@@ -73,13 +76,23 @@ export function ListaTarefas({
   selecionadas,
   aoAlternarSelecao,
   aoAlternarVarias,
-  aoAlternarTodas,
+  usuarioId,
+  aoRetomarSelecao,
   aoLimparSelecao,
   tarefaDestaque,
   aoDestaque,
 }: ListaTarefasProps) {
   const [recolhidos, setRecolhidos] = useState<Set<string>>(new Set());
 
+  const { noFiltro, fora, todas } = escopoSelecao(tarefas, selecionadas);
+  const ids = noFiltro.map((t) => t.id);
+  const vista = JSON.stringify({ usuarioId, ids: [...selecionadas], recolhidos: [...recolhidos] });
+  useRetomarVista((texto) => {
+    const salvo = JSON.parse(texto);
+    if (salvo.usuarioId !== usuarioId) return;
+    setRecolhidos(new Set(salvo.recolhidos));
+    aoRetomarSelecao(new Set(salvo.ids));
+  });
   const grupos = tarefas.reduce((acc, tarefa) => {
     const tituloNormalizado = tarefa.titulo.trim().toLocaleLowerCase("pt-BR");
     const grupo = acc.find((g) => g.chave === tituloNormalizado);
@@ -90,6 +103,16 @@ export function ListaTarefas({
     }
     return acc;
   }, [] as { chave: string; titulo: string; tarefas: TarefaComDados[] }[]);
+
+  const ocultas = grupos.filter((g) => g.tarefas.length > 1 && recolhidos.has(g.titulo))
+    .reduce((soma, g) => soma + g.tarefas.filter((t) => selecionadas.has(t.id)).length, 0);
+  const podeAvaliar = (t: TarefaComDados) => podeExcluir || t.supervisor_id === usuarioId;
+  const podeEditar = (t: TarefaComDados) => podeExcluir || t.responsavel_id === usuarioId;
+  const aprovar = noFiltro.every((t) => podeAvaliar(t) && t.status === "concluido" && t.aprovacao !== "aprovado");
+  const reverter = noFiltro.every((t) => podeAvaliar(t) && t.aprovacao === "aprovado");
+  const editar = noFiltro.every(podeEditar);
+  const rotuloSituacao = (t: TarefaComDados) => situacaoDaTarefa(t) === "concluido"
+    ? "Aguardando aprovação" : SITUACAO_TAREFA[situacaoDaTarefa(t)].rotulo;
 
   const alternarRecolhido = (titulo: string) => {
     setRecolhidos((atual) => {
@@ -123,22 +146,25 @@ export function ListaTarefas({
         onMouseEnter={() => aoDestaque(tarefa.id)}
         onMouseLeave={() => aoDestaque(null)}
       >
-        <Celula className="text-center">
+        <Celula className="px-1 text-center">
+          <label className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center">
           <input
             type="checkbox"
+            aria-label={`Selecionar ${tarefa.titulo}`}
             checked={isSelecionada}
             onChange={() => aoAlternarSelecao(tarefa.id)}
             className="h-4 w-4 rounded border-borda text-azul-600 focus:ring-azul-500 cursor-pointer"
           />
+          </label>
         </Celula>
         <Celula>
           <div className="flex flex-wrap items-center gap-1.5">
-            <Link
+            <LinkJornada vista={vista}
               href={`/tarefas/${tarefa.id}`}
-              className="font-medium text-azul-600 hover:text-azul-700"
+              className="inline-flex min-h-11 items-center font-medium text-azul-700 hover:underline"
             >
               {tarefa.titulo}
-            </Link>
+            </LinkJornada>
             {tarefa.tags_tarefa && (
               <span className="inline-flex items-center rounded-md bg-superficie-100 px-2 py-0.5 text-xs font-medium text-superficie-600">
                 {tarefa.tags_tarefa.nome}
@@ -146,7 +172,7 @@ export function ListaTarefas({
             )}
             {tarefa.tarefa_medicoes && tarefa.tarefa_medicoes.length > 0 && (
               <span
-                className="inline-flex items-center rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 text-[11px] font-medium"
+                className="inline-flex items-center rounded-md bg-sucesso/5 text-sucesso border border-sucesso/30 px-1.5 py-0.5 text-[11px] font-medium"
                 title={tarefa.tarefa_medicoes
                   .map((tm) =>
                     tm.catalogo_precos
@@ -162,7 +188,7 @@ export function ListaTarefas({
             )}
           </div>
         </Celula>
-        <Celula>{tarefa.obras?.nome ?? "Obra nao encontrada"}</Celula>
+        <Celula>{tarefa.obras?.nome ?? "Obra não encontrada"}</Celula>
         <Celula>
           {tarefa.responsavel ? (
             <span className="flex items-center gap-2">
@@ -177,7 +203,7 @@ export function ListaTarefas({
         </Celula>
         <Celula>
           <Etiqueta className={SITUACAO_TAREFA[situacaoDaTarefa(tarefa)].classe}>
-            {SITUACAO_TAREFA[situacaoDaTarefa(tarefa)].rotulo}
+            {rotuloSituacao(tarefa)}
           </Etiqueta>
         </Celula>
         <Celula>
@@ -197,7 +223,7 @@ export function ListaTarefas({
           tarefa.planta_id ? (
             <Link
               href={`/obras/${tarefa.obra_id}/plantas/${tarefa.planta_id}`}
-              className="inline-flex items-center gap-1 text-azul-600 hover:text-azul-700"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 text-azul-600 hover:text-azul-700"
               title={tarefa.plantas?.nome ?? "Ver na planta"}
             >
               <MapPin className="h-4 w-4" />
@@ -245,22 +271,25 @@ export function ListaTarefas({
         onMouseEnter={() => aoDestaque(tarefa.id)}
         onMouseLeave={() => aoDestaque(null)}
       >
-        <div className="absolute left-4 top-4 z-10">
+        <div className="absolute left-2 top-2 z-10">
+          <label className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center">
           <input
             type="checkbox"
+            aria-label={`Selecionar ${tarefa.titulo}`}
             checked={isSelecionada}
             onChange={() => aoAlternarSelecao(tarefa.id)}
             className="h-5 w-5 rounded border-borda text-azul-600 focus:ring-azul-500 cursor-pointer"
           />
+          </label>
         </div>
         <Cartao className={cn("transition-shadow group-hover:shadow-md", isSelecionada && "ring-2 ring-azul-500 bg-azul-50/20", isDestaque && !isSelecionada && "ring-1 ring-azul-300 bg-superficie-50")}>
-          <Link
+          <LinkJornada vista={vista}
             href={`/tarefas/${tarefa.id}`}
             className="group block pl-10"
           >
             <CartaoConteudo className="space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 break-words">
                   <p className="font-semibold text-superficie-900">
                     {tarefa.titulo}
                   </p>
@@ -272,7 +301,7 @@ export function ListaTarefas({
                     )}
                     {tarefa.tarefa_medicoes && tarefa.tarefa_medicoes.length > 0 && (
                       <span
-                        className="inline-flex items-center rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 text-[11px] font-medium"
+                        className="inline-flex items-center rounded-md bg-sucesso/5 text-sucesso border border-sucesso/30 px-1.5 py-0.5 text-[11px] font-medium"
                         title={tarefa.tarefa_medicoes
                           .map((tm) =>
                             tm.catalogo_precos
@@ -289,13 +318,13 @@ export function ListaTarefas({
                   </div>
                 </div>
                 <Etiqueta className={SITUACAO_TAREFA[situacaoDaTarefa(tarefa)].classe}>
-                  {SITUACAO_TAREFA[situacaoDaTarefa(tarefa)].rotulo}
+                  {rotuloSituacao(tarefa)}
                 </Etiqueta>
               </div>
               <p className="text-sm text-superficie-500">
-                {tarefa.obras?.nome ?? "Obra nao encontrada"}
+                {tarefa.obras?.nome ?? "Obra não encontrada"}
               </p>
-              <div className="flex items-center justify-between border-t border-borda pt-3">
+              <div className="flex flex-wrap gap-2 items-center justify-between border-t border-borda pt-3">
                 <div className="flex items-center gap-2">
                   {tarefa.responsavel ? (
                     <>
@@ -329,7 +358,7 @@ export function ListaTarefas({
                 </span>
               </div>
             </CartaoConteudo>
-          </Link>
+          </LinkJornada>
           {podeExcluir && (
             <div className="flex items-center justify-end gap-2 border-t border-borda px-4 py-2">
               <BotaoDuplicarTarefa
@@ -349,90 +378,71 @@ export function ListaTarefas({
     );
   };
 
-  if (tarefas.length === 0) {
-    return (
-      <Cartao>
-        <EstadoVazio
-          icone={<CheckSquare className="h-8 w-8" />}
-          titulo={
-            temFiltros ? "Nenhuma tarefa encontrada" : "Nenhuma tarefa cadastrada"
-          }
-          descricao={
-            temFiltros
-              ? "Ajuste os filtros ou o termo de busca para encontrar tarefas."
-              : "Crie a primeira tarefa para começar o acompanhamento dos canteiros."
-          }
-        />
-      </Cartao>
-    );
-  }
-
   return (
     <>
+      <RetomarPosicao />
       {selecionadas.size > 0 && (
-        <div className="flex items-center justify-between rounded-lg bg-azul-50 px-4 py-3 border border-azul-200 sticky top-6 z-20 mb-4 shadow-sm">
-          <div className="flex items-center gap-4">
-            <span className="text-sm font-medium text-azul-900">
-              {selecionadas.size} {selecionadas.size === 1 ? "selecionada" : "selecionadas"}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-azul-200 bg-azul-50 p-3 lg:sticky lg:top-16 lg:z-10">
+          <div className="flex flex-wrap items-center gap-2">
+            <span role="status" className="text-sm font-medium text-azul-900">
+              {selecionadas.size} {selecionadas.size === 1 ? "selecionada" : "selecionadas"} · {fora} fora do filtro
+              {ocultas > 0 && ` · ${ocultas} em grupos fechados`}
             </span>
-            <Botao type="button" variante="fantasma" onClick={aoLimparSelecao}>
-              Desmarcar
-            </Botao>
+            <Botao type="button" variante="fantasma" onClick={aoLimparSelecao}>Desmarcar</Botao>
           </div>
-          <div className="flex items-center gap-2">
-            <BotaoAprovarEmLote
-              tarefasSelecionadas={Array.from(selecionadas)}
-              aoConcluir={aoLimparSelecao}
-            />
-            <BotaoReverterAprovacaoEmLote
-              tarefasSelecionadas={Array.from(selecionadas)}
-              aoConcluir={aoLimparSelecao}
-            />
-            <BotaoEdicaoEmLote
-              tarefasSelecionadas={tarefas
-                .filter((t) => selecionadas.has(t.id))
-                .map((t) => ({
-                  id: t.id,
-                  obra_id: t.obra_id,
-                  localizacao_tipo: t.localizacao_tipo,
-                }))}
-              responsaveis={responsaveis}
-              supervisores={supervisores}
-              executores={executores}
-              tags={tags}
-              catalogoPrecos={catalogoPrecos}
-              aoConcluir={aoLimparSelecao}
-            />
-            {podeExcluir && (
-              <BotaoExcluirEmLote
-                tarefasSelecionadas={Array.from(selecionadas)}
+          {fora > 0 || ocultas > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              Confira a seleção antes de agir.
+              {fora > 0 && <Botao variante="contorno" onClick={() => aoRetomarSelecao(new Set(ids))}>Remover fora do filtro</Botao>}
+              {ocultas > 0 && <Botao variante="contorno" onClick={() => setRecolhidos(new Set())}>Mostrar grupos</Botao>}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              {aprovar &&
+                <BotaoAprovarEmLote tarefasSelecionadas={ids} aoConcluir={aoLimparSelecao} />}
+              {reverter &&
+                <BotaoReverterAprovacaoEmLote tarefasSelecionadas={ids} aoConcluir={aoLimparSelecao} />}
+              {editar && <BotaoEdicaoEmLote
+                tarefasSelecionadas={noFiltro}
+                responsaveis={responsaveis}
+                supervisores={supervisores}
+                executores={executores}
+                tags={tags}
+                catalogoPrecos={catalogoPrecos}
                 aoConcluir={aoLimparSelecao}
-              />
-            )}
-          </div>
+              />}
+              {podeExcluir && <BotaoExcluirEmLote tarefasSelecionadas={ids} aoConcluir={aoLimparSelecao} />}
+              {!editar && !aprovar && !reverter &&
+                <span className="text-sm">Nenhuma ação disponível para toda a seleção. Confira os responsáveis e a situação.</span>}
+            </div>
+          )}
         </div>
       )}
-
-      <div className="mb-3 text-sm text-superficie-500">
+      {tarefas.length === 0 ? <Cartao>
+        <EstadoVazio icone={<CheckSquare className="size-8" />}
+          titulo={temFiltros ? "Nenhuma tarefa encontrada" : "Nenhuma tarefa cadastrada"}
+          descricao={temFiltros ? "Ajuste a busca ou limpe os filtros para ver outras tarefas."
+            : podeExcluir ? "Use Nova tarefa para começar o acompanhamento." : "A gestão ainda não cadastrou tarefas."}
+        />
+      </Cartao> : <>
+      <div role="status" className="mb-3 text-sm text-superficie-600">
         {tarefas.length} {tarefas.length === 1 ? "tarefa encontrada" : "tarefas encontradas"}
       </div>
-      <Cartao className="hidden lg:block">
+      <Cartao className="hidden @min-[960px]:block">
         <Tabela>
           <Cabecalho>
               <LinhaCabecalho>
-                <CelulaCabecalho className="w-12 text-center">
+                <CelulaCabecalho className="w-12 px-1 text-center">
+                  <label className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center">
                   <input
                     type="checkbox"
-                    checked={tarefas.length > 0 && selecionadas.size === tarefas.length}
-                    ref={(input) => {
-                      if (input) {
-                        input.indeterminate =
-                          selecionadas.size > 0 && selecionadas.size < tarefas.length;
-                      }
-                    }}
-                    onChange={aoAlternarTodas}
+                    aria-label={`Selecionar as ${tarefas.length} tarefas do filtro`}
+                    checked={todas}
+                    ref={(input) => { if (input) input.indeterminate = noFiltro.length > 0 && !todas; }}
+                    onChange={() => aoAlternarVarias(tarefas.map((t) => t.id), !todas)}
                     className="h-4 w-4 rounded border-borda text-azul-600 focus:ring-azul-500 cursor-pointer"
                   />
+                  </label>
                 </CelulaCabecalho>
                 <CelulaCabecalho>Tarefa</CelulaCabecalho>
                 <CelulaCabecalho>Obra</CelulaCabecalho>
@@ -461,9 +471,11 @@ export function ListaTarefas({
                         className="px-4 py-2"
                       >
                         <div className="flex w-full items-center gap-3">
+                          <label className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center">
                           <input
                             type="checkbox"
-                            checked={todasSelecionadas}
+                            aria-label={`Selecionar grupo ${grupo.titulo}`}
+                  checked={todasSelecionadas}
                             ref={(input) => {
                               if (input) {
                                 input.indeterminate = algumasSelecionadas && !todasSelecionadas;
@@ -473,12 +485,12 @@ export function ListaTarefas({
                             className="h-4 w-4 rounded border-borda text-azul-600 focus:ring-azul-500 cursor-pointer shrink-0"
                             title={`Selecionar todas as tarefas de "${grupo.titulo}"`}
                           />
+                          </label>
                           <button
                             type="button"
                             onClick={() => alternarRecolhido(grupo.titulo)}
                             aria-expanded={!recolhido}
-                            aria-controls={`grupo-${grupo.titulo}`}
-                            className="flex flex-1 items-center gap-2 text-left font-semibold text-superficie-800 hover:text-azul-700"
+                            className="flex min-h-11 flex-1 items-center gap-2 text-left font-semibold text-superficie-800 hover:text-azul-700"
                           >
                             {recolhido ? (
                               <ChevronRight className="h-4 w-4 text-superficie-400" />
@@ -502,7 +514,7 @@ export function ListaTarefas({
         </Tabela>
       </Cartao>
 
-      <div className="grid gap-4 lg:hidden">
+      <div className="grid gap-4 @min-[960px]:hidden">
         {grupos.map((grupo) => {
           if (grupo.tarefas.length === 1) {
             return renderizarCardTarefa(grupo.tarefas[0]);
@@ -514,8 +526,10 @@ export function ListaTarefas({
           return (
             <div key={grupo.titulo} className="space-y-3">
               <div className="flex w-full items-center gap-3 rounded-lg border border-borda bg-superficie-50 px-4 py-3 hover:bg-superficie-100">
+                <label className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center">
                 <input
                   type="checkbox"
+                  aria-label={`Selecionar grupo ${grupo.titulo}`}
                   checked={todasSelecionadas}
                   ref={(input) => {
                     if (input) {
@@ -525,12 +539,12 @@ export function ListaTarefas({
                   onChange={() => alternarGrupo(grupo.tarefas)}
                   className="h-5 w-5 rounded border-borda text-azul-600 focus:ring-azul-500 cursor-pointer shrink-0"
                 />
+                </label>
                 <button
                   type="button"
                   onClick={() => alternarRecolhido(grupo.titulo)}
                   aria-expanded={!recolhido}
-                  aria-controls={`grupo-mobile-${grupo.titulo}`}
-                  className="flex flex-1 items-center gap-2 text-left font-semibold text-superficie-800"
+                  className="flex min-h-11 flex-1 items-center gap-2 text-left font-semibold text-superficie-800"
                 >
                   {recolhido ? (
                     <ChevronRight className="h-4 w-4 text-superficie-400 shrink-0" />
@@ -548,6 +562,7 @@ export function ListaTarefas({
           );
         })}
       </div>
+      </>}
     </>
   );
 }

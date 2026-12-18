@@ -1,15 +1,16 @@
+import { perfilJornada } from "@/lib/perfil-jornada";
+import { FalhaConsulta, LinkJornada, RetomarPosicao, VoltarJornada } from "@/components/obras/jornada";
+import { retornoJornada } from "@/lib/jornada-obras";
 import { IndicePlantas } from "@/components/plantas/indice-plantas";
 import { visualizadorAtivo } from "@/features/bim/disponibilidade";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import {
-  ArrowLeft,
+  ListChecks,
   Box,
   Pencil,
   Plus,
   MapPin,
   FileText,
-  AlertTriangle,
   Clock,
   Hammer,
   Users,
@@ -18,6 +19,7 @@ import {
   ArrowRight,
   TrendingUp,
   Calculator,
+  ShoppingCart,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { STATUS_OBRA, PRIORIDADE_TAREFA } from "@/lib/domain/rotulos";
@@ -38,7 +40,6 @@ import type {
   PerfilRow,
   PlantaRow,
   TarefaRow,
-  PapelUsuario,
   MedicaoRow,
 } from "@/lib/supabase/database.types";
 
@@ -52,41 +53,29 @@ interface TarefaComObra extends TarefaRow {
 
 async function buscarObra(id: string) {
   const supabase = await createClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("obras")
     .select("*, responsavel:perfis!obras_responsavel_id_fkey(id, nome)")
     .eq("id", id)
-    .single();
-  return data as ObraComResponsavel | null;
+    .maybeSingle();
+  return { obra: data as ObraComResponsavel | null, error };
 }
 
-async function buscarPapel(): Promise<PapelUsuario | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
-
-  const { data: perfil } = await supabase
-    .from("perfis")
-    .select("papel")
-    .eq("id", user.id)
-    .single();
-  return perfil?.papel ?? null;
-}
-
-async function buscarDados(id: string) {
+async function buscarDados(id: string, financeiro: boolean) {
   const supabase = await createClient();
   const hoje = hojeChave();
 
   const [
     { data: plantas },
-    { data: tarefasRecentes },
+    { data: tarefasRecentes, error: erroRecentes },
     { count: countTotalTarefas },
     { count: countTarefasConcluidas },
     { count: countTarefasExecucao },
     { count: countTarefasPendentes },
     { count: countTarefasAtrasadas },
+    { count: aValidar },
+    { count: aprovadas },
+    { count: reprovadas },
     { data: medicoes },
     { count: countLevantamentos },
   ] = await Promise.all([
@@ -114,23 +103,29 @@ async function buscarDados(id: string) {
       .from("tarefas")
       .select("*", { count: "exact", head: true })
       .eq("obra_id", id)
-      .eq("status", "em_execucao"),
+      .eq("status", "em_execucao").eq("aprovacao", "pendente"),
     supabase
       .from("tarefas")
       .select("*", { count: "exact", head: true })
       .eq("obra_id", id)
-      .eq("status", "pendente"),
+      .eq("status", "pendente").eq("aprovacao", "pendente"),
     supabase
       .from("tarefas")
       .select("*", { count: "exact", head: true })
       .eq("obra_id", id)
       .neq("status", "concluido")
       .lt("prazo", hoje),
-    supabase
+    supabase.from("tarefas").select("id", { count: "exact", head: true })
+      .eq("obra_id", id).eq("status", "concluido").eq("aprovacao", "pendente"),
+    supabase.from("tarefas").select("id", { count: "exact", head: true })
+      .eq("obra_id", id).eq("aprovacao", "aprovado"),
+    supabase.from("tarefas").select("id", { count: "exact", head: true })
+      .eq("obra_id", id).eq("aprovacao", "reprovado"),
+    financeiro ? supabase
       .from("medicoes")
       .select("id, titulo, valor_contrato")
       .eq("obra_id", id)
-      .order("criado_em", { ascending: true }),
+      .order("criado_em", { ascending: true }) : { data: null },
     supabase
       .from("levantamentos")
       .select("*", { count: "exact", head: true })
@@ -166,8 +161,12 @@ async function buscarDados(id: string) {
 
   return {
     plantas: (plantas ?? []) as PlantaRow[],
+    erroRecentes,
     tarefas: (tarefasRecentes ?? []) as TarefaComObra[],
     estatisticasTarefas: {
+      indisponivel: [countTotalTarefas, countTarefasConcluidas, countTarefasExecucao,
+        countTarefasPendentes, countTarefasAtrasadas, aValidar, aprovadas, reprovadas].includes(null),
+      aValidar, aprovadas, reprovadas,
       total: countTotalTarefas ?? 0,
       concluidas: countTarefasConcluidas ?? 0,
       emExecucao: countTarefasExecucao ?? 0,
@@ -186,25 +185,29 @@ async function buscarDados(id: string) {
 }
 
 export default async function DetalheObraPage({
-  params,
+  params, searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ voltar?: string }>;
 }) {
   const { id } = await params;
-  const obra = await buscarObra(id);
-
-  if (!obra) notFound();
-
-  const [papel, dadosObra] = await Promise.all([
-    buscarPapel(),
-    buscarDados(id),
-  ]);
-
-  const { plantas, tarefas, estatisticasTarefas, resumoFinanceiro, totalLevantamentos } =
-    dadosObra;
-
-  const podeMedir = papel === "admin" || papel === "gestor";
-
+  const voltar = retornoJornada((await searchParams).voltar, ["/obras", "/painel"]) ?? "/obras";
+  const retorno = <VoltarJornada href={voltar}>{voltar.startsWith("/painel") ? "Voltar ao painel" : "Voltar para obras"}</VoltarJornada>;
+  const [{ obra, error }, perfil] = await Promise.all([buscarObra(id), perfilJornada()]);
+  if (!obra) return <>{retorno}{error
+    ? <FalhaConsulta>Não foi possível carregar a obra.</FalhaConsulta>
+    : <p role="alert">Obra indisponível ou sem acesso. Confira o link com a gestão.</p>}</>;
+  const { plantas, tarefas, estatisticasTarefas, resumoFinanceiro, totalLevantamentos, erroRecentes } =
+    await buscarDados(id, perfil.financeiro);
+  const podeMedir = perfil.eGestor;
+  const filas = [
+    ["Não iniciadas", "status=pendente", estatisticasTarefas.pendentes],
+    ["Em execução", "status=em_execucao", estatisticasTarefas.emExecucao],
+    ["Atrasadas", "prazo=atrasadas", estatisticasTarefas.atrasadas],
+    ["Reprovadas", "status=reprovado", estatisticasTarefas.reprovadas],
+    ["Aguardando aprovação", "status=concluido", estatisticasTarefas.aValidar],
+    ["Aprovadas", "status=aprovado", estatisticasTarefas.aprovadas],
+  ] as const;
   const totalTarefas = estatisticasTarefas.total;
   const percentualConcluido =
     totalTarefas > 0
@@ -227,17 +230,12 @@ export default async function DetalheObraPage({
   return (
     <div className="space-y-6">
       <div>
-        <Link
-          href="/obras"
-          className="inline-flex items-center gap-1 text-sm font-medium text-azul-600 hover:text-azul-700"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Voltar para obras
-        </Link>
-        <div className="mt-2 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <RetomarPosicao />
+        {retorno}
+        <div className="mt-2 flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-2xl font-bold text-superficie-900">
+              <h1 className="break-words text-2xl font-bold text-superficie-900">
                 {obra.nome}
               </h1>
               <Etiqueta className={statusInfo.classe}>
@@ -249,57 +247,53 @@ export default async function DetalheObraPage({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link href={`/tarefas/nova?obra=${obra.id}`}>
-              <Botao variante="primario">
-                <Plus className="h-4 w-4" />
-                Nova tarefa
-              </Botao>
-            </Link>
-            {podeMedir && (
-              <Link href={`/obras/${obra.id}/medicoes`}>
-                <Botao variante="contorno">
-                  <Ruler className="h-4 w-4" />
-                  Medição
-                </Botao>
-              </Link>
-            )}
-            {podeMedir && (
-              <Link href={`/obras/${obra.id}/orcamentos`}>
-                <Botao variante="primario">
-                  <Calculator className="h-4 w-4" />
-                  Orçamentos
-                </Botao>
-              </Link>
-            )}
-            {visualizadorAtivo(obra.id) && (
-              <Link href={`/obras/${obra.id}/bim`} prefetch={false}>
-                <Botao variante="contorno">
-                  <Box className="h-4 w-4" />
-                  Modelo IFC
-                </Botao>
-              </Link>
-            )}
-            <Link href={`/obras/${obra.id}/quadros`}>
-              <Botao variante="contorno">
-                <Layers className="h-4 w-4" />
-                Quadros
-              </Botao>
-            </Link>
-            <Link href={`/obras/${obra.id}/executores`}>
-              <Botao variante="contorno">
-                <Users className="h-4 w-4" />
-                Executores
-              </Botao>
-            </Link>
-            <Link href={`/obras/${obra.id}/editar`}>
-              <Botao variante="contorno">
-                <Pencil className="h-4 w-4" />
-                Editar
-              </Botao>
-            </Link>
+            <LinkJornada href={`/tarefas?obra=${obra.id}`} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-azul-600 px-4 text-sm font-medium text-white hover:bg-azul-700">
+              <ListChecks aria-hidden className="size-4" /> Ver tarefas
+            </LinkJornada>
+            {perfil.eGestor && <Link href={`/tarefas/nova?obra=${obra.id}`} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-borda px-4 text-sm font-medium">
+              <Plus aria-hidden className="size-4" /> Nova tarefa
+            </Link>}
+            {visualizadorAtivo(obra.id) && <LinkJornada href={`/obras/${obra.id}/bim`} prefetch={false} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-borda px-4 text-sm font-medium">
+              <Box aria-hidden className="size-4" /> Modelo IFC
+            </LinkJornada>}
           </div>
         </div>
       </div>
+
+      <Cartao>
+        <CartaoConteudo className="space-y-3 px-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">Tarefas da obra</h2>
+            {!estatisticasTarefas.indisponivel && <span className="text-sm text-superficie-600">
+              {totalTarefas ? `${estatisticasTarefas.concluidas} de ${totalTarefas} concluídas (${percentualConcluido}%)` : "Nenhuma tarefa cadastrada"}
+            </span>}
+          </div>
+          {estatisticasTarefas.indisponivel ? <FalhaConsulta>Contagem de tarefas indisponível.</FalhaConsulta> : totalTarefas > 0 && <>
+            <div className="h-2 overflow-hidden rounded-full bg-superficie-100">
+              <div className="h-full bg-sucesso" style={{ width: `${percentualConcluido}%` }} />
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+              {filas.map(([rotulo, filtro, quantidade]) => (
+                <LinkJornada key={filtro} href={`/tarefas?obra=${obra.id}&${filtro}`}
+                  className="flex flex-col justify-between rounded-lg bg-superficie-50 p-3 text-sm text-superficie-700 hover:bg-azul-50 hover:text-azul-800">
+                  {rotulo}
+                  <span className={`text-xl font-semibold tabular-nums ${filtro === "prazo=atrasadas" && quantidade ? "text-perigo" : "text-superficie-900"}`}>{quantidade}</span>
+                </LinkJornada>
+              ))}
+            </div>
+            <p className="text-xs text-superficie-600">Atrasadas são tarefas abertas com prazo vencido. Concluir a execução não significa aprovar.</p>
+          </>}
+        </CartaoConteudo>
+      </Cartao>
+
+      <nav aria-label="Outras áreas da obra" className="flex flex-wrap gap-x-5 gap-y-1 text-sm font-medium text-superficie-700 [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center [&_a]:gap-2 hover:[&_a]:text-azul-700">
+        {podeMedir && <LinkJornada href={`/obras/${obra.id}/medicoes`}><Ruler aria-hidden className="size-4" />Medições</LinkJornada>}
+        {podeMedir && <LinkJornada href={`/obras/${obra.id}/orcamentos`}><Calculator aria-hidden className="size-4" />Orçamentos</LinkJornada>}
+        {perfil.financeiro && <LinkJornada href={`/obras/${obra.id}/compras`}><ShoppingCart aria-hidden className="size-4" />Compras</LinkJornada>}
+        <LinkJornada href={`/obras/${obra.id}/quadros`}><Layers aria-hidden className="size-4" />Quadros</LinkJornada>
+        <Link href={`/obras/${obra.id}/executores`}><Users aria-hidden className="size-4" />Executores</Link>
+        {perfil.eGestor && <Link href={`/obras/${obra.id}/editar`}><Pencil aria-hidden className="size-4" />Editar obra</Link>}
+      </nav>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
@@ -373,18 +367,18 @@ export default async function DetalheObraPage({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <CartaoTitulo>Plantas</CartaoTitulo>
                 <div className="flex flex-wrap gap-2">
-                  <Link href={`/obras/${obra.id}/compatibilizacoes`}>
+                  <LinkJornada href={`/obras/${obra.id}/compatibilizacoes`}>
                     <Botao variante="contorno" tamanho="sm">
                       <Layers className="h-4 w-4" />
                       Compatibilização
                     </Botao>
-                  </Link>
-                  <Link href={`/obras/${obra.id}/plantas/nova`}>
+                  </LinkJornada>
+                  {perfil.eGestor && <Link href={`/obras/${obra.id}/plantas/nova`}>
                     <Botao variante="contorno" tamanho="sm">
                       <Plus className="h-4 w-4" />
                       Enviar plantas
                     </Botao>
-                  </Link>
+                  </Link>}
                 </div>
               </div>
             </CartaoCabecalho>
@@ -393,15 +387,7 @@ export default async function DetalheObraPage({
                 <EstadoVazio
                   icone={<FileText className="h-8 w-8" />}
                   titulo="Nenhuma planta anexada"
-                  descricao="Envie as plantas em PDF para marcar tarefas em pontos e regiões."
-                  acao={
-                    <Link href={`/obras/${obra.id}/plantas/nova`}>
-                      <Botao variante="primario">
-                        <Plus className="h-4 w-4" />
-                        Enviar plantas
-                      </Botao>
-                    </Link>
-                  }
+                  descricao={perfil.eGestor ? "Envie uma planta em PDF para localizar as tarefas." : "As plantas aparecerão aqui quando forem enviadas."}
                 />
               ) : (
                 <IndicePlantas plantas={plantas} />
@@ -411,72 +397,8 @@ export default async function DetalheObraPage({
         </div>
 
         <div className="space-y-6">
-          <Cartao>
-            <CartaoCabecalho>
-              <div className="flex items-center justify-between">
-                <CartaoTitulo>Progresso da Obra</CartaoTitulo>
-                <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
-                  {percentualConcluido}% concluído
-                </span>
-              </div>
-            </CartaoCabecalho>
+          {(resumoFinanceiro.quantidadeMedicoes > 0 || totalLevantamentos > 0) && <Cartao>
             <CartaoConteudo className="space-y-4">
-              <div>
-                <div className="flex items-center justify-between text-xs text-superficie-600 mb-1.5">
-                  <span>Avanço Físico (Tarefas)</span>
-                  <span className="font-semibold text-superficie-900">
-                    {estatisticasTarefas.concluidas} de {totalTarefas} tarefas
-                  </span>
-                </div>
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-superficie-100">
-                  <div
-                    className="h-full rounded-full bg-emerald-500 transition-all duration-500"
-                    style={{ width: `${percentualConcluido}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <Link
-                  href={`/tarefas?obra=${obra.id}&status=concluido`}
-                  className="rounded-lg border border-emerald-100 bg-emerald-50/50 p-2.5 hover:bg-emerald-50 transition-colors"
-                >
-                  <p className="text-xs text-emerald-700 font-medium">Concluídas</p>
-                  <p className="text-lg font-bold text-emerald-900">
-                    {estatisticasTarefas.concluidas}
-                  </p>
-                </Link>
-                <Link
-                  href={`/tarefas?obra=${obra.id}&status=em_execucao`}
-                  className="rounded-lg border border-blue-100 bg-blue-50/50 p-2.5 hover:bg-blue-50 transition-colors"
-                >
-                  <p className="text-xs text-blue-700 font-medium">Em execução</p>
-                  <p className="text-lg font-bold text-blue-900">
-                    {estatisticasTarefas.emExecucao}
-                  </p>
-                </Link>
-                <Link
-                  href={`/tarefas?obra=${obra.id}&status=pendente`}
-                  className="rounded-lg border border-superficie-200 bg-superficie-50 p-2.5 hover:bg-superficie-100 transition-colors"
-                >
-                  <p className="text-xs text-superficie-600 font-medium">Pendentes</p>
-                  <p className="text-lg font-bold text-superficie-900">
-                    {estatisticasTarefas.pendentes}
-                  </p>
-                </Link>
-                <Link
-                  href={`/tarefas?obra=${obra.id}`}
-                  className="rounded-lg border border-red-100 bg-red-50/50 p-2.5 hover:bg-red-50 transition-colors"
-                >
-                  <p className="text-xs text-red-700 font-medium flex items-center gap-1">
-                    <AlertTriangle className="h-3 w-3" /> Atrasadas
-                  </p>
-                  <p className="text-lg font-bold text-red-900">
-                    {estatisticasTarefas.atrasadas}
-                  </p>
-                </Link>
-              </div>
-
               {resumoFinanceiro.quantidadeMedicoes > 0 && (
                 <div className="border-t border-borda pt-3 space-y-3">
                   <div className="flex items-center justify-between">
@@ -484,12 +406,12 @@ export default async function DetalheObraPage({
                       <TrendingUp className="h-3.5 w-3.5 text-azul-600" />
                       Medições Financeiras
                     </span>
-                    <Link
+                    <LinkJornada
                       href={`/obras/${obra.id}/medicoes`}
-                      className="text-xs text-azul-600 hover:text-azul-700 flex items-center gap-0.5"
+                      className="min-h-11 text-xs text-azul-600 hover:text-azul-700 flex items-center gap-0.5"
                     >
                       Ver medições <ArrowRight className="h-3 w-3" />
-                    </Link>
+                    </LinkJornada>
                   </div>
 
                   {percentualFinanceiro !== null && (
@@ -529,43 +451,35 @@ export default async function DetalheObraPage({
               {totalLevantamentos > 0 && (
                 <div className="border-t border-borda pt-3 flex items-center justify-between text-xs text-superficie-600">
                   <span>Levantamentos quantitativos</span>
-                  <Link
+                  <LinkJornada
                     href={`/levantamento?obra=${obra.id}`}
-                    className="font-medium text-azul-600 hover:text-azul-700 inline-flex items-center gap-1"
+                    className="min-h-11 font-medium text-azul-600 hover:text-azul-700 inline-flex items-center gap-1"
                   >
                     {totalLevantamentos} cadastrados <ArrowRight className="h-3 w-3" />
-                  </Link>
+                  </LinkJornada>
                 </div>
               )}
             </CartaoConteudo>
-          </Cartao>
+          </Cartao>}
 
           <Cartao>
             <CartaoCabecalho>
               <div className="flex items-center justify-between">
                 <CartaoTitulo>Tarefas recentes</CartaoTitulo>
-                <Link
+                <LinkJornada
                   href={`/tarefas?obra=${obra.id}`}
                   className="text-sm font-medium text-azul-600 hover:text-azul-700"
                 >
                   Ver todas
-                </Link>
+                </LinkJornada>
               </div>
             </CartaoCabecalho>
             <CartaoConteudo className="p-0">
-              {tarefas.length === 0 ? (
+              {erroRecentes ? <FalhaConsulta>Tarefas recentes indisponíveis.</FalhaConsulta> : tarefas.length === 0 ? (
                 <EstadoVazio
                   icone={<Hammer className="h-8 w-8" />}
                   titulo="Nenhuma tarefa"
-                  descricao="Crie a primeira tarefa desta obra para comecar o acompanhamento."
-                  acao={
-                    <Link href={`/tarefas/nova?obra=${obra.id}`}>
-                      <Botao variante="primario" tamanho="sm">
-                        <Plus className="h-4 w-4" />
-                        Nova tarefa
-                      </Botao>
-                    </Link>
-                  }
+                  descricao={perfil.eGestor ? "Use Nova tarefa para iniciar o acompanhamento." : "A gestão ainda não cadastrou tarefas nesta obra."}
                 />
               ) : (
                 <ul className="divide-y divide-superficie-100">
@@ -583,7 +497,7 @@ export default async function DetalheObraPage({
                     }[prazoInfo.situacao];
                     return (
                       <li key={tarefa.id}>
-                        <Link
+                        <LinkJornada
                           href={`/tarefas/${tarefa.id}`}
                           className="flex items-center justify-between gap-3 px-6 py-3 hover:bg-superficie-50 transition-colors"
                         >
@@ -605,7 +519,7 @@ export default async function DetalheObraPage({
                           >
                             {PRIORIDADE_TAREFA[tarefa.prioridade]?.rotulo}
                           </Etiqueta>
-                        </Link>
+                        </LinkJornada>
                       </li>
                     );
                   })}

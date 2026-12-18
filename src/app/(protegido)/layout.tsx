@@ -1,3 +1,4 @@
+import { navegacaoIfc } from "@/features/bim/disponibilidade";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { BarraLateral } from "@/components/layout/barra-lateral";
@@ -63,12 +64,15 @@ export default async function ProtegidoLayout({
 
   return (
     <div className="flex min-h-screen bg-fundo">
-      <BarraLateral papel={perfil.papel} />
+      <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[110] focus:rounded-lg focus:bg-fundo-card focus:p-3">
+        Pular para o conteúdo
+      </a>
+      <BarraLateral papel={perfil.papel} ifc={navegacaoIfc()} />
 
-      <div className="flex min-w-0 flex-1 flex-col lg:pl-56">
+      <div className="flex min-w-0 flex-1 flex-col lg:pl-56 print:pl-0">
         <Cabecalho perfil={perfil} />
 
-        <main className="flex-1 min-w-0 px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+        <main id="conteudo" tabIndex={-1} className="scroll-mt-16 flex-1 min-w-0 px-4 py-6 sm:px-6 lg:px-8">{children}</main>
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useState, useTransition } from "react";
+import { FILTROS_TAREFAS, atualizarFiltrosTarefas } from "@/lib/jornada-obras";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Search, X, SlidersHorizontal } from "lucide-react";
 import { Campo, Selecao, Botao } from "@/components/ui";
@@ -30,8 +31,8 @@ const OPCOES_PRAZO = [
 ];
 
 const OPCOES_LOCALIZACAO = [
-  { valor: "com_local", rotulo: "Com localizacao" },
-  { valor: "sem_local", rotulo: "Sem localizacao" },
+  { valor: "com_local", rotulo: "Com localização" },
+  { valor: "sem_local", rotulo: "Sem localização" },
 ];
 
 const OPCOES_MEDIACAO = [
@@ -42,7 +43,7 @@ const OPCOES_MEDIACAO = [
 const OPCOES_ORDENAR = [
   { valor: "prazo", rotulo: "Prazo" },
   { valor: "prioridade", rotulo: "Prioridade" },
-  { valor: "criacao", rotulo: "Criacao" },
+  { valor: "criacao", rotulo: "Criação" },
 ];
 
 export function FiltrosTarefas({
@@ -66,63 +67,30 @@ export function FiltrosTarefas({
     ? plantas.filter((planta) => planta.obra_id === obraIdSelecionada)
     : plantas;
 
-  const aplicar = useCallback(
-    (mudancas: Record<string, string>) => {
-      const params = new URLSearchParams();
-      const chaves = [
-        "busca",
-        "obra",
-        "responsavel",
-        "supervisor",
-        "executor",
-        "status",
-        "prioridade",
-        "prazo",
-        "planta",
-        "pagina",
-        "tag",
-        "localizacao",
-        "medicao",
-        "ordenar",
-      ];
-      for (const chave of chaves) {
-        if (chave === "medicao" && mudancas.obra !== undefined) continue;
-        const valor = mudancas[chave] ?? searchParams.get(chave) ?? "";
-        if (valor) params.set(chave, valor);
-      }
-      const query = params.toString();
-      router.push(query ? `/tarefas?${query}` : "/tarefas");
-    },
-    [router, searchParams],
-  );
-
+  const [carregando, iniciar] = useTransition();
+  const ativos = FILTROS_TAREFAS.filter((c) => searchParams.get(c));
+  const extras = ativos.filter((c) => !["busca", "obra", "status"].includes(c));
+  const [expandido, expandir] = useState(false);
+  const aplicar = (mudancas: Record<string, string>) => {
+    const destino = atualizarFiltrosTarefas(searchParams, { busca: busca.trim(), ...mudancas });
+    iniciar(() => router.push(destino, { scroll: false }));
+  };
   const limpar = () => {
     setBusca("");
-    router.push("/tarefas");
+    expandir(false);
+    const params = new URLSearchParams();
+    if (obraIdSelecionada) params.set("obra", obraIdSelecionada);
+    const voltar = searchParams.get("voltar");
+    if (voltar) params.set("voltar", voltar);
+    iniciar(() => router.push(params.size ? `/tarefas?${params}` : "/tarefas", { scroll: false }));
   };
 
-  const ativos = chaves.filter((c) => searchParams.get(c));
-
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
-        <div className="flex-1">
-          <Campo
-            rotulo="Buscar"
-            name="busca"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                aplicar({ busca });
-              }
-            }}
-            placeholder="Titulo, descricao ou codigo"
-            dica="Pressione Enter para buscar por titulo, descricao ou codigo orcamentario."
-          />
-        </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-end">
+    <form aria-label="Filtros de tarefas" aria-busy={carregando} onSubmit={(e) => { e.preventDefault(); aplicar({}); }}>
+      <fieldset disabled={carregando} className="min-w-0 space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1.5fr_1fr_1fr_auto] xl:items-end [&>div]:min-w-0">
+          <Campo rotulo="Buscar tarefa" name="busca" type="search" value={busca}
+            onChange={(e) => setBusca(e.target.value)} placeholder="Título, descrição ou código" />
           <Selecao
             rotulo="Obra"
             name="obra"
@@ -143,6 +111,32 @@ export function FiltrosTarefas({
               </option>
             ))}
           </Selecao>
+          <Selecao
+            rotulo="Status"
+            name="status"
+            value={searchParams.get("status") ?? ""}
+            onChange={(e) => aplicar({ status: e.target.value })}
+          >
+            <option value="">Todos os status</option>
+            {OPCOES_SITUACAO_TAREFA.map((opcao) => (
+              <option key={opcao.valor} value={opcao.valor}>
+                {opcao.valor === "concluido" ? "Aguardando aprovação" : opcao.rotulo}
+              </option>
+            ))}
+          </Selecao>
+          <div className="flex items-end gap-2">
+            <Botao type="submit" variante="contorno" carregando={carregando}><Search aria-hidden className="size-4" />Buscar</Botao>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <Botao type="button" variante="fantasma" aria-expanded={expandido} aria-controls="filtros-extras" onClick={() => expandir(!expandido)}>
+            <SlidersHorizontal aria-hidden className="size-4" />{expandido ? "Menos filtros" : "Mais filtros"}{extras.length > 0 && ` (${extras.length})`}
+          </Botao>
+          {ativos.some((c) => c !== "obra") && <Botao type="button" variante="fantasma" onClick={limpar}>
+            <X aria-hidden className="size-4" /> Limpar filtros
+          </Botao>}
+        </div>
+        <div id="filtros-extras" hidden={!expandido} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 [&>div]:min-w-0">
           <Selecao
             rotulo="Planta"
             name="planta"
@@ -170,12 +164,12 @@ export function FiltrosTarefas({
             ))}
           </Selecao>
           <Selecao
-            rotulo="Responsavel"
+            rotulo="Responsável"
             name="responsavel"
             value={searchParams.get("responsavel") ?? ""}
             onChange={(e) => aplicar({ responsavel: e.target.value })}
           >
-            <option value="">Todos os responsaveis</option>
+            <option value="">Todos os responsáveis</option>
             {responsaveis.map((perfil) => (
               <option key={perfil.id} value={perfil.id}>
                 {perfil.nome}
@@ -209,19 +203,6 @@ export function FiltrosTarefas({
             ))}
           </Selecao>
           <Selecao
-            rotulo="Status"
-            name="status"
-            value={searchParams.get("status") ?? ""}
-            onChange={(e) => aplicar({ status: e.target.value })}
-          >
-            <option value="">Todos os status</option>
-            {OPCOES_SITUACAO_TAREFA.map((opcao) => (
-              <option key={opcao.valor} value={opcao.valor}>
-                {opcao.valor === "concluido" ? "Concluído · a validar" : opcao.rotulo}
-              </option>
-            ))}
-          </Selecao>
-          <Selecao
             rotulo="Prioridade"
             name="prioridade"
             value={searchParams.get("prioridade") ?? ""}
@@ -248,12 +229,12 @@ export function FiltrosTarefas({
             ))}
           </Selecao>
           <Selecao
-            rotulo="Localizacao"
+            rotulo="Localização"
             name="localizacao"
             value={searchParams.get("localizacao") ?? ""}
             onChange={(e) => aplicar({ localizacao: e.target.value })}
           >
-            <option value="">Qualquer localizacao</option>
+            <option value="">Qualquer localização</option>
             {OPCOES_LOCALIZACAO.map((opcao) => (
               <option key={opcao.valor} value={opcao.valor}>
                 {opcao.rotulo}
@@ -290,7 +271,7 @@ export function FiltrosTarefas({
             value={searchParams.get("ordenar") ?? ""}
             onChange={(e) => aplicar({ ordenar: e.target.value })}
           >
-            <option value="">Relevancia</option>
+            <option value="">Mais recentes</option>
             {OPCOES_ORDENAR.map((opcao) => (
               <option key={opcao.valor} value={opcao.valor}>
                 {opcao.rotulo}
@@ -298,49 +279,28 @@ export function FiltrosTarefas({
             ))}
           </Selecao>
         </div>
-        <div className="flex gap-2">
-          <Botao
-            type="button"
-            variante="primario"
-            onClick={() => aplicar({ busca })}
-          >
-            <Search className="h-4 w-4" />
-            Buscar
-          </Botao>
-          {ativos.length > 0 && (
-            <Botao type="button" variante="contorno" onClick={limpar}>
-              <X className="h-4 w-4" />
-              Limpar
-            </Botao>
-          )}
-        </div>
-      </div>
-
-      {ativos.length > 0 && (
-        <div className="flex items-center gap-2 text-sm text-superficie-500">
-          <SlidersHorizontal className="h-4 w-4" />
-          <span>
-            {ativos.length} {ativos.length === 1 ? "filtro ativo" : "filtros ativos"}
-          </span>
-        </div>
-      )}
-    </div>
+        {!expandido && extras.length > 0 && (
+          <div className="flex flex-wrap gap-2 text-sm text-superficie-700">
+            {extras.map((chave) => {
+              const valor = searchParams.get(chave)!;
+              const nomes: Record<string, string | undefined> = {
+                planta: plantasFiltradas.find((o) => o.id === valor)?.nome,
+                tag: tags.find((o) => o.id === valor)?.nome,
+                responsavel: responsaveis.find((o) => o.id === valor)?.nome,
+                supervisor: supervisores.find((o) => o.id === valor)?.nome,
+                executor: executores.find((o) => o.id === valor)?.nome,
+                medicao: medicoesFiltradas.find((o) => o.id === valor)?.titulo,
+              };
+              const opcao = [...OPCOES_ORDENAR, ...OPCOES_PRAZO, ...OPCOES_LOCALIZACAO, ...OPCOES_MEDIACAO, ...OPCOES_PRIORIDADE].find((o) => o.valor === valor);
+              const rotulo = ({ responsavel: "Responsável", pagina: "Página", medicao: "Medição", localizacao: "Localização" } as Record<string, string>)[chave] ?? chave[0].toUpperCase() + chave.slice(1);
+              const texto = `${rotulo}: ${nomes[chave] ?? opcao?.rotulo ?? (chave === "pagina" ? valor : "Indisponível")}`;
+              return <button key={chave} type="button" aria-label={`Remover ${texto}`} className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg bg-superficie-100 px-3 text-left" onClick={() => aplicar({ [chave]: "" })}>
+                {texto} <X aria-hidden className="size-4 shrink-0" />
+              </button>;
+            })}
+          </div>
+        )}
+      </fieldset>
+    </form>
   );
 }
-
-const chaves = [
-  "busca",
-  "obra",
-  "responsavel",
-  "supervisor",
-  "executor",
-  "status",
-  "prioridade",
-  "prazo",
-  "planta",
-  "pagina",
-  "tag",
-  "localizacao",
-  "medicao",
-  "ordenar",
-];

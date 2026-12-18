@@ -11,16 +11,7 @@ import type {
   PlantaRow,
 } from "@/lib/supabase/database.types";
 
-interface LevantamentoPageProps {
-  searchParams: Promise<{
-    obra?: string;
-  }>;
-}
-
-export default async function LevantamentoPage({
-  searchParams,
-}: LevantamentoPageProps) {
-  const params = await searchParams;
+export default async function LevantamentoPage() {
   const supabase = await createClient();
 
   const {
@@ -73,7 +64,6 @@ export default async function LevantamentoPage({
       obras={obras}
       plantas={plantas}
       calibracoes={calibracoes}
-      obraFiltroId={params.obra}
       podeEditar={podeEditar}
     />
   );

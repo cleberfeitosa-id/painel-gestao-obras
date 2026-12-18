@@ -21,7 +21,7 @@ import {
 } from "@/app/(protegido)/obras/[id]/bim/acoes";
 import { RelatorioImportacao } from "@/features/bim/relatorio-importacao";
 import type { RevisaoObra } from "@/features/bim/relatorio";
-import Link from "next/link";
+import { VoltarModulo } from "@/components/obras/jornada";
 import dynamic from "next/dynamic";
 import type { EquipeIfc, Retomada } from "@/features/bim/selecao-integrada";
 import { useEffectEvent, useEffect, useRef, useState } from "react";
@@ -453,10 +453,10 @@ export default function ConsultaLocal({
         {!arquivo && (
           <div className="arquivos">
             <div className="barra vidro">
-              <Link className="voltar" href={`/obras/${obra.id}`}>
+              <VoltarModulo modulo="bim" obra={obra.id} className="voltar">
                 <ArrowLeft />
                 {obra.nome}
-              </Link>
+              </VoltarModulo>
             </div>
           </div>
         )}

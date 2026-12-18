@@ -1,6 +1,5 @@
-import Link from "next/link";
+import { VoltarModulo } from "@/components/obras/jornada";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { ListaQuadros } from "@/components/quadros/lista-quadros";
 import type { QuadroEletricoRow, ObraRow, PapelUsuario } from "@/lib/supabase/database.types";
@@ -59,13 +58,7 @@ export default async function QuadrosObraPage({
   return (
     <div className="space-y-6">
       <div>
-        <Link
-          href={`/obras/${obra.id}`}
-          className="inline-flex items-center gap-1 text-sm font-medium text-azul-600 hover:text-azul-700"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Voltar para {obra.nome}
-        </Link>
+        <VoltarModulo modulo="quadros" obra={id} />
       </div>
 
       <ListaQuadros

@@ -1,6 +1,7 @@
+import { VoltarModulo } from "@/components/obras/jornada";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Plus, Layers } from "lucide-react";
+import { Plus, Layers } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { formatarData } from "@/lib/datas";
 import {
@@ -43,15 +44,11 @@ export default async function CompatibilizacoesObra({ params }: Compatibilizacao
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex items-center gap-4">
-        <Link href={`/obras/${id}`}>
-          <Botao variante="fantasma" className="h-8 w-8 p-0">
-            <ArrowLeft className="h-4 w-4" />
-          </Botao>
-        </Link>
+      <div className="space-y-2">
+        <VoltarModulo modulo="compatibilizacoes" obra={id} />
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Compatibilização de Plantas</h1>
-          <p className="text-muted-foreground">Obra: {obra.nome}</p>
+          <h1 className="text-2xl font-bold text-superficie-900">Compatibilização de Plantas</h1>
+          <p className="text-sm text-superficie-600">Obra: {obra.nome}</p>
         </div>
       </div>
 

@@ -46,7 +46,7 @@ export function BotaoDuplicarTarefa({
           type="button"
           onClick={() => void duplicar()}
           disabled={duplicando}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-superficie-400 transition-colors hover:bg-azul-50 hover:text-azul-600 disabled:opacity-50"
+          className="inline-flex size-11 items-center justify-center rounded-lg text-superficie-400 transition-colors hover:bg-azul-50 hover:text-azul-600 disabled:opacity-50"
           aria-label={`Duplicar tarefa ${titulo}`}
           title="Duplicar tarefa"
         >

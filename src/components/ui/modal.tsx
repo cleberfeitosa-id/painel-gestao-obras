@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -13,6 +13,7 @@ interface ModalProps {
   descricao?: string;
   children: ReactNode;
   tamanho?: TamanhoModal;
+  folhaNoCelular?: boolean;
 }
 
 const estilosTamanho: Record<TamanhoModal, string> = {
@@ -29,7 +30,9 @@ export function Modal({
   descricao,
   children,
   tamanho = "md",
+  folhaNoCelular = false,
 }: ModalProps) {
+  const tituloId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -81,6 +84,7 @@ export function Modal({
   return (
     <dialog
       ref={dialogRef}
+      aria-labelledby={tituloId}
       onClick={(e) => {
         if (e.target === dialogRef.current) {
           aoFechar();
@@ -90,13 +94,14 @@ export function Modal({
         "backdrop:bg-superficie-900/60 backdrop:backdrop-blur-sm",
         "fixed left-1/2 top-1/2 m-0 max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl border border-borda bg-fundo-card p-0 shadow-2xl",
         estilosTamanho[tamanho],
+        folhaNoCelular && "overflow-y-auto max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none max-sm:pb-[env(safe-area-inset-bottom)]",
         "[&[open]]:animate-[fadeIn_0.15s_ease-out]",
       )}
     >
       <div className="px-6 pt-6 pb-4">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-semibold text-superficie-900">
+            <h2 id={tituloId} className="text-lg font-semibold text-superficie-900">
               {titulo}
             </h2>
             {descricao && (
@@ -106,7 +111,7 @@ export function Modal({
           <button
             type="button"
             onClick={aoFechar}
-            className="flex-shrink-0 rounded-lg p-1.5 text-superficie-400 hover:text-superficie-600 hover:bg-superficie-100 transition-colors"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-superficie-500 hover:bg-superficie-100 hover:text-superficie-700"
             aria-label="Fechar"
           >
             <X className="h-5 w-5" />

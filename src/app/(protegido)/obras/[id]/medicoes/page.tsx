@@ -1,6 +1,7 @@
+import { VoltarModulo } from "@/components/obras/jornada";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, Ruler } from "lucide-react";
+import { Ruler } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { Cartao, CartaoCabecalho, CartaoTitulo, CartaoConteudo, EstadoVazio } from "@/components/ui";
 import { NovaMedicaoModal } from "@/components/medicao/nova-medicao-modal";
@@ -47,13 +48,7 @@ export default async function MedicoesObraPage({
   return (
     <div className="space-y-6">
       <div>
-        <Link
-          href={`/obras/${obra.id}`}
-          className="inline-flex items-center gap-1 text-sm font-medium text-azul-600 hover:text-azul-700"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Voltar para a obra
-        </Link>
+        <VoltarModulo modulo="medicoes" obra={id} />
         <div className="mt-2 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold text-superficie-900">Medições</h1>

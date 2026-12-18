@@ -1,5 +1,6 @@
 "use server";
 
+import { evidenciasObrigatorias } from "@/lib/execucao-tarefa";
 import { isDeepStrictEqual } from "node:util";
 import { pedidoTarefaIfc } from "@/features/bim/selecao-integrada";
 import { visualizadorAtivo } from "@/features/bim/disponibilidade";
@@ -1607,34 +1608,21 @@ export async function atualizarTarefa(
   redirect(`/tarefas/${id}`);
 }
 
-function requisitosFaltantes(
-  tarefa: TarefaRow,
-  anexos: { tipo: TipoAnexo }[],
-): string[] {
-  const tiposPresentes = new Set(anexos.map((a) => a.tipo));
-  const faltando: string[] = [];
-  if (tarefa.exige_foto && !tiposPresentes.has("imagem")) {
-    faltando.push("uma foto");
-  }
-  if (tarefa.exige_video && !tiposPresentes.has("video")) {
-    faltando.push("um video");
-  }
-  if (tarefa.exige_arquivo && !tiposPresentes.has("arquivo")) {
-    faltando.push("um arquivo");
-  }
-  return faltando;
-}
+const CONFLITO = { erro: "A tarefa mudou. Atualize e confira os dados antes de decidir novamente.", conflito: true };
+type ResultadoEtapa = Resultado & { conflito?: boolean };
 
 export async function alterarStatus(
   tarefaId: string,
   novoStatus: StatusTarefa,
-): Promise<Resultado> {
+  versao?: string,
+): Promise<ResultadoEtapa> {
   const { tarefa, podeEscrever } = await carregarTarefaComPermissao(tarefaId);
   if (!tarefa) return { erro: "Tarefa nao encontrada." };
   if (!podeEscrever) {
     return { erro: "Voce nao tem permissao para alterar esta tarefa." };
   }
 
+  if ((versao !== undefined && versao !== tarefa.atualizado_em) || novoStatus === tarefa.status) return CONFLITO;
   const statusValido: StatusTarefa[] = ["pendente", "em_execucao", "concluido"];
   if (!statusValido.includes(novoStatus)) {
     return { erro: "Status invalido." };
@@ -1643,15 +1631,16 @@ export async function alterarStatus(
   // Gate de conclusao: exige a comprovacao cadastrada antes de concluir.
   if (novoStatus === "concluido" && tarefa.status !== "concluido") {
     const supabase = await createClient();
-    const { data: anexos } = await supabase
+    const { data: anexos, error } = await supabase
       .from("tarefa_anexos")
       .select("tipo")
       .eq("tarefa_id", tarefaId);
 
-    const faltando = requisitosFaltantes(tarefa, (anexos ?? []) as { tipo: TipoAnexo }[]);
+    if (error) return { erro: "Não foi possível conferir os anexos. Tente novamente." };
+    const faltando = evidenciasObrigatorias(tarefa, anexos ?? []).filter((r) => !r.presente).map((r) => r.rotulo);
     if (faltando.length > 0) {
       return {
-        erro: `Para concluir esta tarefa e obrigatorio anexar ${faltando.join(", ")}.`,
+        erro: `Para concluir, anexe: ${faltando.join(", ")}.`,
       };
     }
   }
@@ -1665,21 +1654,23 @@ export async function alterarStatus(
     motivo_reprovacao?: string | null;
   } = { status: novoStatus };
 
-  if (novoStatus !== "concluido" && tarefa.aprovacao !== "pendente") {
+  // O reenvio depois da correcao volta para a fila; o historico permanece.
+  if (tarefa.aprovacao !== "pendente") {
     dadosUpdate.aprovacao = "pendente";
     dadosUpdate.avaliado_por = null;
     dadosUpdate.avaliado_em = null;
     dadosUpdate.motivo_reprovacao = null;
   }
 
-  const { error } = await supabase
+  const { data: alterada, error } = await supabase
     .from("tarefas")
     .update(dadosUpdate)
-    .eq("id", tarefaId);
+    .eq("id", tarefaId)
+    .eq("atualizado_em", tarefa.atualizado_em)
+    .select("id").maybeSingle();
 
-  if (error) {
-    return { erro: "Nao foi possivel alterar o status. Tente novamente." };
-  }
+  if (error) return { erro: "Não foi possível alterar o status. Tente novamente." };
+  if (!alterada) return CONFLITO;
 
   revalidatePath("/tarefas");
   revalidatePath(`/tarefas/${tarefaId}`);
@@ -1697,8 +1688,10 @@ export async function alterarStatus(
 export async function avaliarTarefa(
   tarefaId: string,
   decisao: "aprovado" | "reprovado",
+  versao: string,
+  anexosVistos: string[],
   motivo?: string,
-): Promise<Resultado> {
+): Promise<ResultadoEtapa> {
   const user = await usuarioAtual();
   if (!user) return { erro: "Sessao expirada. Entre novamente." };
 
@@ -1715,8 +1708,9 @@ export async function avaliarTarefa(
     return { erro: "Voce nao tem permissao para avaliar esta tarefa." };
   }
 
+  if (versao !== tarefa.atualizado_em) return CONFLITO;
   if (tarefa.status !== "concluido") {
-    return { erro: "Somente tarefas concluidas podem ser avaliadas." };
+    return { erro: "Somente tarefas concluídas podem ser avaliadas." };
   }
   // Reprovada e refeita volta a ser avaliavel; so a aprovacao e terminal.
   if (tarefa.aprovacao === "aprovado") {
@@ -1729,6 +1723,17 @@ export async function avaliarTarefa(
   const motivoLimpo = motivo?.trim() ?? "";
   if (decisao === "reprovado" && !motivoLimpo) {
     return { erro: "Informe o motivo da reprovacao." };
+  }
+
+  // Anexos podem mudar sem tocar atualizado_em da tarefa.
+  const { data: anexos, error: erroAnexos } = await supabase.from("tarefa_anexos")
+    .select("id, tipo").eq("tarefa_id", tarefaId);
+  if (erroAnexos) return { erro: "Não foi possível conferir as evidências. Tente novamente." };
+  if (!Array.isArray(anexosVistos) || !isDeepStrictEqual(anexos.map((a) => a.id).sort(), [...anexosVistos].sort())) {
+    return { erro: "Os anexos mudaram. Atualize e confira as evidências novamente.", conflito: true };
+  }
+  if (decisao === "aprovado" && evidenciasObrigatorias(tarefa, anexos).some((r) => !r.presente)) {
+    return { erro: "Falta evidência obrigatória. Solicite a correção antes de aprovar." };
   }
 
   // RLS em `tarefas` so permite escrita a gestores e ao responsavel. Um
@@ -1758,14 +1763,17 @@ export async function avaliarTarefa(
           status: "em_execucao",
         };
 
-  const { error: erroTarefa } = await admin
+  const { data: alterada, error: erroTarefa } = await admin
     .from("tarefas")
     .update(atualizacao)
-    .eq("id", tarefaId);
+    .eq("id", tarefaId)
+    .eq("atualizado_em", tarefa.atualizado_em)
+    .select("id").maybeSingle();
   if (erroTarefa) {
     return { erro: "Nao foi possivel registrar a avaliacao. Tente novamente." };
   }
 
+  if (!alterada) return CONFLITO;
   const { error: erroHistorico } = await admin
     .from("tarefa_aprovacoes")
     .insert({
@@ -1775,19 +1783,21 @@ export async function avaliarTarefa(
       motivo: decisao === "reprovado" ? motivoLimpo : null,
     });
   if (erroHistorico) {
-    return { erro: "Nao foi possivel registrar o historico da avaliacao." };
+    return { erro: "Avaliação salva, mas houve falha no histórico. Atualize e avise a gestão. Não repita a decisão.", conflito: true };
   }
 
   revalidatePath("/tarefas");
   revalidatePath(`/tarefas/${tarefaId}`);
+  revalidatePath(`/obras/${tarefa.obra_id}`);
   revalidatePath("/painel");
   return {};
 }
 
 export async function reverterAprovacao(
   tarefaId: string,
+  versao: string,
   motivo?: string,
-): Promise<Resultado> {
+): Promise<ResultadoEtapa> {
   const user = await usuarioAtual();
   if (!user) return { erro: "Sessao expirada. Entre novamente." };
 
@@ -1805,6 +1815,7 @@ export async function reverterAprovacao(
     return { erro: "Voce nao tem permissao para reverter esta aprovacao." };
   }
 
+  if (versao !== tarefa.atualizado_em) return CONFLITO;
   if (tarefa.aprovacao !== "aprovado") {
     return { erro: "Somente tarefas aprovadas podem ser revertidas." };
   }
@@ -1816,7 +1827,7 @@ export async function reverterAprovacao(
   // a permissao ja foi conferida acima, entao o UPDATE passa pelo client
   // admin (bypassa RLS) de forma deliberada.
   const admin = createAdminClient();
-  const { error: erroTarefa } = await admin
+  const { data: alterada, error: erroTarefa } = await admin
     .from("tarefas")
     .update({
       aprovacao: "pendente",
@@ -1824,11 +1835,14 @@ export async function reverterAprovacao(
       avaliado_em: null,
       motivo_reprovacao: null,
     })
-    .eq("id", tarefaId);
+    .eq("id", tarefaId)
+    .eq("atualizado_em", tarefa.atualizado_em)
+    .select("id").maybeSingle();
   if (erroTarefa) {
     return { erro: "Nao foi possivel reverter a aprovacao. Tente novamente." };
   }
 
+  if (!alterada) return CONFLITO;
   const { error: erroHistorico } = await admin
     .from("tarefa_aprovacoes")
     .insert({
@@ -1838,11 +1852,12 @@ export async function reverterAprovacao(
       motivo: motivoLimpo || null,
     });
   if (erroHistorico) {
-    return { erro: "Nao foi possivel registrar a reversao da aprovacao." };
+    return { erro: "Reversão salva, mas houve falha no histórico. Atualize e avise a gestão. Não repita a decisão.", conflito: true };
   }
 
   revalidatePath("/tarefas");
   revalidatePath(`/tarefas/${tarefaId}`);
+  revalidatePath(`/obras/${tarefa.obra_id}`);
   revalidatePath("/painel");
   return {};
 }
@@ -2232,6 +2247,9 @@ export async function assinarUploadAnexo(
     return { erro: "Arquivo invalido." };
   }
 
+  const { podeEscrever } = await carregarTarefaComPermissao(tarefaId);
+  if (!podeEscrever) return { erro: "Sem permissão para anexar nesta tarefa." };
+
   // O upload nunca passa pela funcao serverless (limite de 4,5 MB na Vercel):
   // apenas assinamos a URL e o navegador envia os bytes direto ao Storage.
   try {
@@ -2263,6 +2281,11 @@ export async function registrarAnexo(
   const resultado = esquemaRegistrar.safeParse(dados);
   if (!resultado.success) {
     return { erro: "Dados do anexo invalidos." };
+  }
+
+  const { podeEscrever } = await carregarTarefaComPermissao(resultado.data.tarefaId);
+  if (!podeEscrever || !resultado.data.caminho.startsWith(`tarefas/${resultado.data.tarefaId}/`)) {
+    return { erro: "Não foi possível confirmar este anexo para a tarefa." };
   }
 
   const supabase = await createClient();

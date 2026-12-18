@@ -48,7 +48,7 @@ export function BotaoExcluirTarefa({
         <button
           type="button"
           onClick={() => setAberto(true)}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-superficie-400 transition-colors hover:bg-perigo/10 hover:text-perigo"
+          className="inline-flex size-11 items-center justify-center rounded-lg text-superficie-400 transition-colors hover:bg-perigo/10 hover:text-perigo"
           aria-label={`Excluir tarefa ${titulo}`}
           title="Excluir tarefa"
         >
@@ -65,14 +65,14 @@ export function BotaoExcluirTarefa({
         aberto={aberto}
         aoFechar={() => setAberto(false)}
         titulo="Excluir tarefa"
-        descricao="Esta acao nao pode ser desfeita."
+        descricao="Esta ação não pode ser desfeita."
         tamanho="sm"
       >
         <div className="space-y-4">
           <p className="text-sm text-superficie-600">
             Tem certeza que deseja excluir a tarefa{" "}
             <strong className="text-superficie-900">{titulo}</strong>?
-            Comentarios, anexos e aprovacoes vinculados tambem serao removidos.
+            Comentários, anexos e aprovações vinculados também serão removidos.
           </p>
           {erro && (
             <div

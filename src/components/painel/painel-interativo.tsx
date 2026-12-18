@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import { LinkJornada, useRetomarVista } from "@/components/obras/jornada";
 import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { Etiqueta, Selecao } from "@/components/ui";
 import { PRIORIDADE_TAREFA, STATUS_OBRA, STATUS_TAREFA } from "@/lib/domain/rotulos";
@@ -41,7 +41,7 @@ function SeletorOrdenacao({
       rotulo="Ordenar obras"
       value={valor}
       onChange={(evento) => aoMudar(evento.target.value as OrdenacaoObrasPainel)}
-      className="min-h-10 max-w-56 text-xs"
+      className="min-h-11 max-w-64 text-sm"
     >
       <option value="completude">Mais completas primeiro</option>
       <option value="atrasadas">Mais atrasadas primeiro</option>
@@ -54,6 +54,14 @@ function ListaTarefasUrgentes({ grupos }: { grupos: GrupoTarefasUrgentes[] }) {
   const [ordenacao, setOrdenacao] = useState<OrdenacaoTarefasUrgentes>("prazo");
   const [abertas, setAbertas] = useState<Set<string>>(() => new Set());
   const [paginas, setPaginas] = useState<Record<string, number>>({});
+  const vista = JSON.stringify({ ordenacaoTarefas: ordenacao, abertas: [...abertas], paginas });
+  useRetomarVista((texto) => {
+    const salvo = JSON.parse(texto);
+    if (!salvo.ordenacaoTarefas) return;
+    setOrdenacao(salvo.ordenacaoTarefas);
+    setAbertas(new Set(salvo.abertas));
+    setPaginas(salvo.paginas);
+  });
   const porObra = useMemo(() => {
     const mapa = new Map<string, { nome: string; grupos: GrupoTarefasUrgentes[] }>();
     for (const grupo of grupos) {
@@ -86,7 +94,7 @@ function ListaTarefasUrgentes({ grupos }: { grupos: GrupoTarefasUrgentes[] }) {
             setOrdenacao(evento.target.value as OrdenacaoTarefasUrgentes);
             setPaginas({});
           }}
-          className="min-h-10 max-w-64 text-xs"
+          className="min-h-11 max-w-64 text-sm"
         >
           <option value="prazo">Mais atrasadas primeiro</option>
           <option value="prioridade">Maior prioridade primeiro</option>
@@ -96,8 +104,8 @@ function ListaTarefasUrgentes({ grupos }: { grupos: GrupoTarefasUrgentes[] }) {
       <div className="divide-y divide-superficie-100">
         {porObra.map(([obraId, obra]) => {
           const aberta = abertas.has(obraId);
-          const paginaAtual = paginas[obraId] ?? 0;
           const totalPaginas = Math.ceil(obra.grupos.length / 10);
+          const paginaAtual = Math.min(paginas[obraId] ?? 0, totalPaginas - 1);
           const gruposPagina = obra.grupos.slice(paginaAtual * 10, (paginaAtual + 1) * 10);
           return (
             <section key={obraId} aria-labelledby={`tarefas-obra-${obraId}`}>
@@ -110,7 +118,7 @@ function ListaTarefasUrgentes({ grupos }: { grupos: GrupoTarefasUrgentes[] }) {
                 >
                   {aberta ? <ChevronDown className="h-4 w-4 shrink-0 text-superficie-400" /> : <ChevronRight className="h-4 w-4 shrink-0 text-superficie-400" />}
                   <span className="min-w-0 flex-1 text-sm font-semibold text-superficie-900">{obra.nome}</span>
-                  <span className="text-xs text-superficie-500">{obra.grupos.length} tipos de tarefa</span>
+                  <span className="text-xs text-superficie-500">{obra.grupos.length} {obra.grupos.length === 1 ? "tipo de tarefa" : "tipos de tarefa"}</span>
                 </button>
               </h3>
               {aberta && (
@@ -139,11 +147,11 @@ function ListaTarefasUrgentes({ grupos }: { grupos: GrupoTarefasUrgentes[] }) {
                           >
                             {tipoAberto ? <ChevronDown className="h-4 w-4 shrink-0 text-superficie-400" /> : <ChevronRight className="h-4 w-4 shrink-0 text-superficie-400" />}
                             <span className="min-w-0 flex-1 basis-40 font-medium text-superficie-900">{grupo.titulo}</span>
-                            <span className="shrink-0 rounded-full bg-superficie-100 px-2.5 py-1 text-xs font-semibold text-superficie-700">{grupo.quantidade} tarefas</span>
-                            <span className="w-full pl-6 text-xs text-superficie-600 sm:w-auto sm:pl-0 sm:whitespace-nowrap">
+                            <span className="shrink-0 rounded-full bg-superficie-100 px-2.5 py-1 text-xs font-semibold text-superficie-700">{grupo.quantidade} {grupo.quantidade === 1 ? "tarefa" : "tarefas"}</span>
+                            <span className="w-full pl-6 text-xs text-superficie-600 sm:w-auto sm:pl-0">
                               {grupo.concluidas} concluídas ({percentual(grupo.concluidas)}%) · {grupo.emExecucao} em execução ({percentual(grupo.emExecucao)}%) · {grupo.pendentes} não iniciadas ({percentual(grupo.pendentes)}%)
                             </span>
-                            {intervaloCriacao && <span className="w-full pl-6 text-xs text-superficie-500 sm:w-auto sm:pl-0 sm:whitespace-nowrap">{intervaloCriacao}</span>}
+                            {intervaloCriacao && <span className="w-full pl-6 text-xs text-superficie-500 sm:w-auto sm:pl-0">{intervaloCriacao}</span>}
                             {prazoInfo && <span className="pl-6 text-xs text-superficie-600 sm:ml-auto sm:pl-0">{prazoInfo.texto}</span>}
                             {tarefaPrioritaria && <span className="pl-6 sm:pl-0"><Etiqueta className={PRIORIDADE_TAREFA[tarefaPrioritaria.prioridade].classe}>{PRIORIDADE_TAREFA[tarefaPrioritaria.prioridade].rotulo}</Etiqueta></span>}
                           </button>
@@ -153,10 +161,10 @@ function ListaTarefasUrgentes({ grupos }: { grupos: GrupoTarefasUrgentes[] }) {
                                 const prazo = situacaoPrazo(tarefa.prazo, false);
                                 return (
                                   <li key={tarefa.id}>
-                                    <Link href={`/tarefas/${tarefa.id}`} className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm hover:bg-superficie-100">
+                                    <LinkJornada vista={vista} href={`/tarefas/${tarefa.id}`} className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm hover:bg-superficie-100">
                                       <span className="text-superficie-700">{STATUS_TAREFA[tarefa.status ?? "pendente"].rotulo} · {tarefa.criado_em ? `criada em ${formatarData(tarefa.criado_em)}` : "data de criação indisponível"}</span>
                                       <span className="flex items-center gap-3 text-xs text-superficie-600">{prazo.texto}<Etiqueta className={PRIORIDADE_TAREFA[tarefa.prioridade].classe}>{PRIORIDADE_TAREFA[tarefa.prioridade].rotulo}</Etiqueta></span>
-                                    </Link>
+                                    </LinkJornada>
                                   </li>
                                 );
                               })}
@@ -198,6 +206,13 @@ function ListaTarefasUrgentes({ grupos }: { grupos: GrupoTarefasUrgentes[] }) {
 export function PainelInterativo(props: PropsObras | PropsTarefas) {
   const [ordenacao, setOrdenacao] = useState<OrdenacaoObrasPainel>(props.modo === "obras" ? props.ordenarInicial : "completude");
 
+  useRetomarVista((texto) => {
+    const salvo = JSON.parse(texto);
+    if (salvo.ordenacaoObras) setOrdenacao(salvo.ordenacaoObras);
+  });
+  if (props.modo === "tarefas" && !props.tarefas.length) {
+    return <p className="px-6 py-8 text-center text-sm text-superficie-500">Nenhuma tarefa urgente pendente.</p>;
+  }
   if (props.modo === "tarefas") return <ListaTarefasUrgentes grupos={props.tarefas} />;
 
   return (
@@ -207,10 +222,10 @@ export function PainelInterativo(props: PropsObras | PropsTarefas) {
       </div>
       <div className="divide-y divide-superficie-100">
         {ordenarObrasCompletude(props.obras, ordenacao).map((obra) => (
-          <Link key={obra.id} href={`/obras/${obra.id}`} className="block rounded-lg p-4 transition-colors hover:bg-white group">
-            <div className="mb-2 flex items-center justify-between gap-3">
+          <LinkJornada vista={JSON.stringify({ ordenacaoObras: ordenacao })} key={obra.id} href={`/obras/${obra.id}`} className="block rounded-lg p-4 transition-colors hover:bg-superficie-50 group">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-superficie-900 group-hover:text-azul-600">{obra.nome}</p>
+                <p className="break-words text-sm font-semibold text-superficie-900 group-hover:text-azul-700">{obra.nome}</p>
                 {obra.cidade && <p className="text-xs text-superficie-500">{obra.cidade}</p>}
               </div>
               <div className="flex shrink-0 items-center gap-2">
@@ -218,12 +233,12 @@ export function PainelInterativo(props: PropsObras | PropsTarefas) {
                 <span className="rounded-full bg-superficie-100 px-2 py-0.5 text-xs font-bold text-superficie-700">{obra.percentualTarefas}%</span>
               </div>
             </div>
-            <div className="mb-1 flex items-center justify-between text-[11px] text-superficie-500">
+            <div className="mb-1 flex flex-wrap gap-1 items-center justify-between text-xs text-superficie-500">
               <span>Tarefas: {obra.tarefasConcluidas}/{obra.totalTarefas} concluídas</span>
-              {obra.tarefasAtrasadas > 0 && <span className="inline-flex items-center gap-1 font-semibold text-perigo"><AlertTriangle className="h-3 w-3" />{obra.tarefasAtrasadas} atrasadas</span>}
+              {obra.tarefasAtrasadas > 0 && <span className="inline-flex items-center gap-1 font-semibold text-perigo"><AlertTriangle className="h-3 w-3" />{obra.tarefasAtrasadas} {obra.tarefasAtrasadas === 1 ? "atrasada" : "atrasadas"}</span>}
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-superficie-100"><div className="h-full rounded-full bg-sucesso transition-all duration-500" style={{ width: `${obra.percentualTarefas}%` }} /></div>
-          </Link>
+          </LinkJornada>
         ))}
       </div>
     </div>

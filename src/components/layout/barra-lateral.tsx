@@ -1,200 +1,160 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import {
-  LayoutDashboard,
-  HardHat,
-  CheckSquare,
-  Calendar,
-  FileText,
-  Users,
-  Ruler,
-  Boxes,
-  Layers,
-  CopyCheck,
-  Calculator,
-  ShoppingCart,
-  ClipboardList,
-  X,
-} from "lucide-react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { LogoAplicacao } from "@/components/ui";
+import { contextoNavegacao, destinoModulo, moduloObra } from "@/lib/navegacao";
+import { Botao, LogoAplicacao } from "@/components/ui";
 import type { PapelUsuario } from "@/lib/supabase/database.types";
+import { GRUPOS } from "@/components/layout/navegacao";
 
 interface BarraLateralProps {
   papel: PapelUsuario;
+  ifc: "oculto" | "seletor" | "direto";
 }
 
-export function BarraLateral({ papel }: BarraLateralProps) {
-  const pathname = usePathname();
+export function BarraLateral({ papel, ifc }: BarraLateralProps) {
+  const rota = usePathname();
+  const params = useSearchParams();
+  const { obra, atual, seletor } = contextoNavegacao(rota, params);
   const [aberto, setAberto] = useState(false);
+  const menu = useRef<HTMLDialogElement>(null);
+  const gatilho = useRef<HTMLButtonElement>(null);
 
-  const obraMatch = pathname.match(/^\/obras\/([^/]+)/);
-  const obraId = obraMatch?.[1] ?? null;
+  // Ao mudar de largura, nao deixar um dialogo invisivel bloqueando a pagina.
+  useEffect(() => {
+    if (!aberto) return;
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    const fechar = () => menu.current?.close();
+    desktop.addEventListener("change", fechar);
+    window.addEventListener("popstate", fechar);
+    return () => {
+      desktop.removeEventListener("change", fechar);
+      window.removeEventListener("popstate", fechar);
+    };
+  }, [aberto]);
 
-  const itensNavegacao = [
-    { href: "/painel", rotulo: "Painel", icone: LayoutDashboard },
-    { href: "/obras", rotulo: "Obras", icone: HardHat },
-    {
-      href: obraId ? `/obras/${obraId}/medicoes` : "/obras?modulo=medicoes",
-      chave: "medicoes",
-      rotulo: "Medições",
-      icone: Ruler,
-    },
-    {
-      href: obraId ? `/levantamento?obra=${obraId}` : "/levantamento",
-      chave: "levantamento",
-      rotulo: "Levantamento",
-      icone: Boxes,
-    },
-    {
-      href: obraId ? `/obras/${obraId}/quadros` : "/obras?modulo=quadros",
-      chave: "quadros",
-      rotulo: "Quadros",
-      icone: Layers,
-    },
-    {
-      href: obraId ? `/obras/${obraId}/compatibilizacoes` : "/obras?modulo=compatibilizacoes",
-      chave: "compatibilizacoes",
-      rotulo: "Compatibilização",
-      icone: CopyCheck,
-    },
-    {
-      href: obraId ? `/obras/${obraId}/orcamentos` : "/obras?modulo=orcamentos",
-      chave: "orcamentos",
-      rotulo: "Orçamentos",
-      icone: Calculator,
-    },
-    {
-      href: obraId ? `/obras/${obraId}/compras` : "/obras?modulo=compras",
-      chave: "compras",
-      rotulo: "Compras",
-      icone: ShoppingCart,
-    },
-    { href: "/plantas", rotulo: "Plantas", icone: FileText },
-    { href: "/tarefas", rotulo: "Tarefas", icone: CheckSquare },
-    { href: "/calendario", rotulo: "Calendário", icone: Calendar },
-    { href: "/relatorios", rotulo: "Relatórios", icone: FileText },
-    { href: "/rdo", rotulo: "RDO", icone: ClipboardList },
-  ];
-
-  function estaAtivo(href: string) {
-    if (
-      href === "/obras" &&
-      (pathname.includes("/medicoes") || pathname.includes("/levantamento") || pathname.includes("/quadros") || pathname.includes("/compatibilizacoes") || pathname.includes("/orcamentos") || pathname.includes("/compras"))
-    )
-      return false;
-    if (href.startsWith("/levantamento") && pathname.startsWith("/levantamento"))
-      return true;
-    return pathname === href || pathname.startsWith(`${href}/`);
+  function destino(chave: string) {
+    const raizModulo = obra && rota === `/obras/${obra}/${chave}`;
+    if (seletor === chave || raizModulo || (!seletor && rota === `/${chave}`)) {
+      return params.size ? `${rota}?${params}` : rota;
+    }
+    const modulo = moduloObra(chave);
+    if (modulo) {
+      return destinoModulo(modulo, modulo === "bim" && ifc === "seletor" ? null : obra);
+    }
+    if (obra && (chave === "tarefas" || chave === "plantas")) return `/${chave}?obra=${obra}`;
+    return `/${chave}`;
   }
 
-  const itens = [
-    ...itensNavegacao,
-    ...(papel === "admin"
-      ? [{ href: "/usuarios", rotulo: "Usuários", icone: Users }]
-      : []),
-  ];
-
-  const conteudoNavegacao = (
-    <nav id="navigation-links" aria-label="Navegação principal" className="flex flex-1 flex-col px-2 py-3">
-      <div className="px-1 pt-1 pb-3 mb-3 border-b border-borda/60">
-        <Link
-          href="/painel"
-          className="flex flex-col items-center group transition-opacity hover:opacity-90"
-          onClick={() => setAberto(false)}
-        >
-          <LogoAplicacao
-            variante="completa"
-            className="h-11 w-auto max-w-[124px]"
-          />
-        </Link>
-      </div>
-
-      <ul className="flex flex-1 flex-col gap-1">
-        {itens.map((item) => {
-          const Icone = item.icone;
-          const ativo = estaAtivo(item.href);
-          const key = "chave" in item ? item.chave : item.href;
-
-          return (
-            <li key={key}>
-              <Link
-                href={item.href}
-                onClick={() => setAberto(false)}
-                className={cn(
-                  "flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium transition-colors",
-                  ativo
-                    ? "bg-azul-50 text-azul-700"
-                    : "text-superficie-600 hover:bg-superficie-100 hover:text-superficie-900",
-                )}
-                aria-current={ativo ? "page" : undefined}
-              >
-                <Icone className="h-5 w-5 flex-shrink-0" />
-                <span className="whitespace-nowrap">{item.rotulo}</span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+  const navegacao = (
+    <nav aria-label="Navegação principal" className="space-y-4 px-3 py-4">
+      {GRUPOS.map(({ titulo, itens }) => (
+        <div key={titulo}>
+          <p
+            aria-hidden
+            className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-widest text-superficie-500"
+          >
+            {titulo}
+          </p>
+          <ul aria-label={titulo}>
+            {itens.map(({ chave, rotulo, icone: Icone }) => {
+              if (chave === "usuarios" && papel !== "admin") return null;
+              if (chave === "bim" && ifc === "oculto") return null;
+              const ativo = atual === chave;
+              return (
+                <li key={chave}>
+                  <Link
+                    href={destino(chave)}
+                    prefetch={chave === "bim" ? false : undefined}
+                    onNavigate={() => menu.current?.close()}
+                    className={cn(
+                      "flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm",
+                      ativo
+                        ? "bg-azul-50 font-semibold text-azul-800"
+                        : "font-medium text-superficie-600 hover:bg-superficie-100 hover:text-superficie-900",
+                    )}
+                    aria-current={ativo ? "page" : undefined}
+                  >
+                    <Icone
+                      aria-hidden
+                      className="size-[18px] shrink-0"
+                      strokeWidth={ativo ? 2.25 : 1.8}
+                    />
+                    {rotulo}
+                    {ativo && <span aria-hidden className="ml-auto size-1.5 rounded-full bg-azul-600" />}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
     </nav>
   );
 
   return (
     <>
-      {aberto && (
-        <div
-          className="fixed inset-0 z-40 bg-superficie-900/50 backdrop-blur-sm lg:hidden"
-          onClick={() => setAberto(false)}
-        />
-      )}
-
-      <aside
-        className={cn(
-          "fixed inset-y-0 left-0 z-50 flex w-56 flex-col bg-white border-r border-borda transition-transform duration-200 ease-in-out",
-          "lg:translate-x-0",
-          aberto ? "translate-x-0" : "-translate-x-full",
-        )}
-      >
-        <div className="flex items-center justify-end p-3 lg:hidden">
-          <button
-            type="button"
-            onClick={() => setAberto(false)}
-            className="rounded-lg p-1.5 text-superficie-400 hover:text-superficie-600 hover:bg-superficie-100"
-            aria-label="Fechar menu"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        {conteudoNavegacao}
+      <aside className="nao-imprimir fixed inset-y-0 left-0 z-50 hidden w-56 flex-col overflow-y-auto border-r border-borda bg-fundo-card lg:flex">
+        <Link
+          href="/painel"
+          aria-label="Ir ao painel"
+          className="flex h-16 shrink-0 items-center justify-center border-b border-borda"
+        >
+          <LogoAplicacao variante="completa" className="h-11 w-auto max-w-[124px]" />
+        </Link>
+        {navegacao}
       </aside>
-
-      <button
+      <Botao
+        ref={gatilho}
         type="button"
-        onClick={() => setAberto(true)}
-        className="fixed top-4 left-4 z-30 rounded-lg bg-white border border-borda p-2 text-superficie-600 shadow-sm hover:bg-superficie-50 lg:hidden"
+        variante="contorno"
+        onClick={() => {
+          menu.current?.showModal();
+          setAberto(true);
+        }}
+        className="nao-imprimir fixed top-2.5 left-3 z-30 size-11 bg-fundo-card p-0 lg:hidden"
         aria-label="Abrir menu"
-        aria-controls="navigation-links"
+        aria-controls="menu-movel"
         aria-expanded={aberto}
+        aria-haspopup="dialog"
         data-menu-trigger
       >
-        <svg
-          className="h-5 w-5"
-          fill="none"
-          viewBox="0 0 24 24"
-          strokeWidth={1.5}
-          stroke="currentColor"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"
-          />
-        </svg>
-      </button>
+        <Menu aria-hidden className="size-5" />
+      </Botao>
+      <dialog
+        id="menu-movel"
+        aria-label="Menu principal"
+        ref={menu}
+        onClose={() => {
+          setAberto(false);
+          gatilho.current?.focus({ preventScroll: true });
+        }}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) e.currentTarget.close();
+        }}
+        className="nao-imprimir fixed inset-y-0 left-0 m-0 h-dvh max-h-none w-72 max-w-[90vw] overflow-hidden bg-fundo-card text-texto shadow-xl backdrop:bg-superficie-900/45"
+      >
+        <div className="flex h-full flex-col">
+          <div className="flex h-16 shrink-0 items-center justify-between border-b border-borda px-4">
+            <span className="text-base font-semibold">Navegação</span>
+            <Botao
+              type="button"
+              variante="fantasma"
+              className="size-11 p-0"
+              aria-label="Fechar menu"
+              onClick={() => menu.current?.close()}
+            >
+              <X aria-hidden className="size-5" />
+            </Botao>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
+            {aberto && navegacao}
+          </div>
+        </div>
+      </dialog>
     </>
   );
 }

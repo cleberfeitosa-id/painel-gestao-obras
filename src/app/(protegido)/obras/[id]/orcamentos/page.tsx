@@ -1,6 +1,7 @@
+import { VoltarModulo } from "@/components/obras/jornada";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, Calculator, BarChart3 } from "lucide-react";
+import { Calculator, BarChart3 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { Cartao, CartaoConteudo, EstadoVazio } from "@/components/ui";
 import { ImportarPlanilha } from "@/components/orcamento/importar-planilha";
@@ -62,9 +63,7 @@ export default async function OrcamentosObraPage({ params }: { params: Promise<{
   return (
     <div className="space-y-8">
       <div>
-        <Link href={`/obras/${id}`} className="inline-flex items-center gap-1 text-sm text-azul-600">
-          <ArrowLeft className="h-4 w-4" />Voltar para a obra
-        </Link>
+        <VoltarModulo modulo="orcamentos" obra={id} />
         <h1 className="mt-2 text-2xl font-bold">Validação de orçamento</h1>
         <p className="text-sm text-superficie-500">{obra.nome}</p>
       </div>

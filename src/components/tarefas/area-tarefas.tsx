@@ -8,6 +8,7 @@ import type { PerfilRow, ExecutorRow, PlantaRow, PlantaCalibracaoRow } from "@/l
 import type { TarefaPlanta } from "@/components/plantas/tipos";
 
 interface AreaTarefasProps {
+  usuarioId: string;
   tarefas: TarefaComDados[];
   podeExcluir: boolean;
   temFiltros: boolean;
@@ -31,6 +32,7 @@ interface AreaTarefasProps {
 }
 
 export function AreaTarefas({
+  usuarioId,
   tarefas,
   podeExcluir,
   temFiltros,
@@ -71,19 +73,11 @@ export function AreaTarefas({
     });
   };
 
-  const toggleTodas = () => {
-    if (selecionadas.size === tarefas.length) {
-      setSelecionadas(new Set());
-    } else {
-      setSelecionadas(new Set(tarefas.map((t) => t.id)));
-    }
-  };
-
   const temPlanta = Boolean(dadosPlanta && tarefasPlanta);
 
   return (
-    <div className={temPlanta ? "lg:grid lg:grid-cols-[minmax(0,1fr)_480px] lg:gap-6" : ""}>
-      <div className="min-w-0">
+    <div className={temPlanta ? "xl:grid xl:grid-cols-[minmax(0,1fr)_480px] xl:gap-6" : ""}>
+      <div className="@container min-w-0">
         <ListaTarefas
           tarefas={tarefas}
           podeExcluir={podeExcluir}
@@ -96,7 +90,8 @@ export function AreaTarefas({
           selecionadas={selecionadas}
           aoAlternarSelecao={toggleSelecao}
           aoAlternarVarias={alternarVarias}
-          aoAlternarTodas={toggleTodas}
+          usuarioId={usuarioId}
+          aoRetomarSelecao={setSelecionadas}
           aoLimparSelecao={limparSelecao}
           tarefaDestaque={tarefaDestaque}
           aoDestaque={setTarefaDestaque}
@@ -104,7 +99,7 @@ export function AreaTarefas({
       </div>
 
       {temPlanta && (
-        <div className="mt-6 lg:mt-0">
+        <div className="mt-6 xl:mt-0">
           <PlantaLateralDinamica
             planta={dadosPlanta!.planta}
             calibracoes={dadosPlanta!.calibracoes}

@@ -242,13 +242,14 @@ export function Anexos({
         <div className="space-y-3 rounded-lg border border-dashed border-borda p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <div className="flex-1">
-              <label className="block text-sm font-medium text-superficie-700 mb-1.5">
+              <label htmlFor={`momento-${tarefaId}`} className="block text-sm font-medium text-superficie-700 mb-1.5">
                 Momento do anexo
               </label>
               <select
+                id={`momento-${tarefaId}`}
                 value={momento}
                 onChange={(e) => setMomento(e.target.value as MomentoAnexo)}
-                className="block w-full rounded-lg border border-borda bg-white px-3 py-2 text-sm text-superficie-900 focus:outline-none focus:ring-2 focus:ring-azul-500"
+                className="block w-full min-h-11 rounded-lg border border-borda bg-white px-3 py-2 text-sm text-superficie-900 focus:outline-none focus:ring-2 focus:ring-azul-500"
               >
                 {Object.entries(MOMENTO_ANEXO).map(([valor, opcao]) => (
                   <option key={valor} value={valor}>
@@ -260,7 +261,7 @@ export function Anexos({
             <div className="flex flex-wrap items-center gap-2">
               <Botao
                 type="button"
-                variante="primario"
+                variante="contorno"
                 onClick={() => setCameraAberta(true)}
               >
                 <Camera className="h-4 w-4" />
@@ -272,12 +273,12 @@ export function Anexos({
                 onClick={() => inputFileRef.current?.click()}
               >
                 <Upload className="h-4 w-4" />
-                Galeria / Arquivos
+                Anexar evidência
               </Botao>
             </div>
           </div>
-          <p className="text-[11px] text-superficie-500">
-            Tire fotos diretamente na tela ou selecione fotos e arquivos da galeria. Imagens são otimizadas automaticamente antes do envio.
+          <p className="text-xs text-superficie-600">
+            Selecione fotos, vídeos ou arquivos. Anexar não conclui a tarefa.
           </p>
           <input
             ref={inputFileRef}
@@ -413,7 +414,7 @@ export function Anexos({
                         <button
                           type="button"
                           onClick={() => setExcluirId(anexo.id)}
-                          className="absolute right-1 top-1 rounded-lg bg-superficie-900/70 p-1.5 text-white cursor-pointer"
+                          className="absolute right-1 top-1 inline-flex size-11 items-center justify-center rounded-lg bg-superficie-900/70 text-white cursor-pointer"
                           aria-label="Excluir video"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -446,7 +447,7 @@ export function Anexos({
                             href={url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="truncate text-sm font-medium text-azul-600 hover:text-azul-700"
+                            className="inline-flex min-h-11 max-w-full items-center break-all text-sm font-medium text-azul-700 hover:underline"
                           >
                             {anexo.nome_arquivo}
                           </a>
@@ -465,7 +466,7 @@ export function Anexos({
                         <button
                           type="button"
                           onClick={() => setExcluirId(anexo.id)}
-                          className="rounded-lg p-1.5 text-superficie-400 hover:text-perigo hover:bg-superficie-100 transition-colors cursor-pointer"
+                          className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-superficie-500 hover:text-perigo hover:bg-superficie-100 transition-colors cursor-pointer"
                           aria-label="Excluir arquivo"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -497,7 +498,7 @@ export function Anexos({
         aberto={excluirId !== null}
         aoFechar={() => setExcluirId(null)}
         titulo="Excluir anexo"
-        descricao="O arquivo sera removido do armazenamento. Esta acao nao pode ser desfeita."
+        descricao={`Excluir ${anexos.find((a) => a.id === excluirId)?.nome_arquivo ?? "este arquivo"} do armazenamento? Esta ação não pode ser desfeita.`}
       >
         <div className="flex justify-end gap-3">
           <Botao

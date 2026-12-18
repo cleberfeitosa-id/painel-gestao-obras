@@ -1,5 +1,7 @@
+import { perfilJornada } from "@/lib/perfil-jornada";
+import { FalhaConsulta, VoltarJornada } from "@/components/obras/jornada";
+import { atualizarFiltrosTarefas, retornoJornada } from "@/lib/jornada-obras";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { Plus } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { hojeChave, chaveDia, paraData } from "@/lib/datas";
@@ -7,7 +9,6 @@ import { endOfWeek } from "date-fns";
 import {
   Cartao,
   CartaoConteudo,
-  Botao,
 } from "@/components/ui";
 import { FiltrosTarefas } from "@/components/tarefas/filtros-tarefas";
 import { AreaTarefas } from "@/components/tarefas/area-tarefas";
@@ -40,7 +41,6 @@ export interface TarefaComDados extends TarefaRow {
       id: string;
       nome: string;
       unidade: string;
-      valor_unitario: number;
       medicao_id?: string;
       medicoes: {
         id: string;
@@ -61,7 +61,7 @@ async function buscarTarefas(params: Record<string, string | undefined>) {
   let query = supabase
     .from("tarefas")
     .select(
-      "*, obras(nome), plantas!tarefas_planta_id_fkey(nome), tags_tarefa(id, nome), responsavel:perfis!tarefas_responsavel_id_fkey(id, nome), executor:executores!tarefas_executor_id_fkey(id, nome), supervisor:perfis!tarefas_supervisor_id_fkey(id, nome), tarefa_medicoes(id, catalogo_id, quantidade, catalogo_precos(id, nome, unidade, valor_unitario, medicao_id, medicoes(id, titulo)))",
+      "*, obras(nome), plantas!tarefas_planta_id_fkey(nome), tags_tarefa(id, nome), responsavel:perfis!tarefas_responsavel_id_fkey(id, nome), executor:executores!tarefas_executor_id_fkey(id, nome), supervisor:perfis!tarefas_supervisor_id_fkey(id, nome), tarefa_medicoes(id, catalogo_id, quantidade, catalogo_precos(id, nome, unidade, medicao_id, medicoes(id, titulo)))",
     );
 
   const busca = params.busca?.trim();
@@ -77,7 +77,7 @@ async function buscarTarefas(params: Record<string, string | undefined>) {
 
     const { data: itensOrcamento, error: erroItensOrcamento } = await consultaItens;
     if (erroItensOrcamento) {
-      console.error("Erro ao buscar itens orcamentarios para a busca de tarefas:", erroItensOrcamento);
+      return null;
     }
     const idsItensOrcamento = (itensOrcamento ?? []).map((item) => item.id);
     let consultaComposicoes = supabase
@@ -86,34 +86,35 @@ async function buscarTarefas(params: Record<string, string | undefined>) {
       .or(`codigo.ilike.%${buscaEscapada}%,nome.ilike.%${buscaEscapada}%`);
     if (params.obra) consultaComposicoes = consultaComposicoes.eq("obra_id", params.obra);
     const { data: composicoesEncontradas, error: erroComposicoes } = await consultaComposicoes;
-    if (erroComposicoes && params.obra) {
-      console.error("Erro ao buscar composicoes para a busca de tarefas:", erroComposicoes);
-    }
+    if (erroComposicoes) return null;
     const idsComposicoes = (composicoesEncontradas ?? []).map((composicao) => composicao.id);
-    const { data: itensPorComposicao } = idsComposicoes.length > 0
+    const { data: itensPorComposicao, error: erroPorComposicao } = idsComposicoes.length > 0
       ? await supabase
           .from("orcamento_itens")
           .select("id")
           .in("composicao_id", idsComposicoes)
           .eq("ativo", true)
           .eq("tipo", "item")
-      : { data: [] as { id: string }[] };
+      : { data: [] as { id: string }[], error: null };
+    if (erroPorComposicao) return null;
     const idsItens = [...new Set([
       ...idsItensOrcamento,
       ...(itensPorComposicao ?? []).map((item) => item.id),
     ])];
-    const { data: vinculosLegados } = idsItens.length > 0
+    const { data: vinculosLegados, error: erroLegados } = idsItens.length > 0
       ? await supabase.from("catalogo_precos").select("id").in("orcamento_item_id", idsItens)
-      : { data: [] as { id: string }[] };
+      : { data: [] as { id: string }[], error: null };
+    if (erroLegados) return null;
     const catalogoIds = (itensOrcamento ?? []).flatMap((item) =>
       (item.catalogo_precos_orcamento_itens ?? []).map((vinculo) => vinculo.catalogo_id),
     );
     catalogoIds.push(...(vinculosLegados ?? []).map((item) => item.id));
     if (idsItens.length > 0) {
-      const { data: vinculos } = await supabase
+      const { data: vinculos, error: erroVinculos } = await supabase
         .from("catalogo_precos_orcamento_itens")
         .select("catalogo_id")
         .in("orcamento_item_id", idsItens);
+      if (erroVinculos) return null;
       catalogoIds.push(...(vinculos ?? []).map((vinculo) => vinculo.catalogo_id));
     }
     let idsTarefasPorOrcamento: string[] = [];
@@ -130,7 +131,7 @@ async function buscarTarefas(params: Record<string, string | undefined>) {
       for (const resultado of resultados) {
         if (resultado.error) {
           console.error("Erro ao buscar tarefas vinculadas aos itens orcamentarios:", resultado.error);
-          continue;
+          return null;
         }
         idsTarefasPorOrcamento.push(
           ...(resultado.data ?? [])
@@ -211,7 +212,7 @@ async function buscarTarefas(params: Record<string, string | undefined>) {
     );
     if (error) {
       console.error("Erro ao buscar tarefas:", error);
-      return [];
+      return null;
     }
 
     dados.push(...((data ?? []) as TarefaRow[]));
@@ -240,16 +241,14 @@ async function buscarTarefas(params: Record<string, string | undefined>) {
 async function buscarOpcoes() {
   const supabase = await createClient();
   const [
-    { data: obras },
+    { data: obras, error: erroObras },
     { data: perfis },
     { data: executores },
-    { data: plantas },
+    { data: plantas, error: erroPlantas },
     { data: tags },
     { data: catalogo },
     { data: medicoes },
-    {
-      data: { user },
-    },
+    perfil,
   ] = await Promise.all([
     supabase.from("obras").select("id, nome").order("nome"),
     supabase.from("perfis").select("id, nome").eq("ativo", true).order("nome"),
@@ -258,20 +257,11 @@ async function buscarOpcoes() {
     supabase.from("tags_tarefa").select("id, nome").order("nome"),
     supabase.from("catalogo_precos").select("id, nome, unidade, medicoes!inner(id, titulo, obra_id)").order("nome"),
     supabase.from("medicoes").select("id, titulo, obra_id, obras(nome)").order("titulo"),
-    supabase.auth.getUser(),
+    perfilJornada(),
   ]);
-
-  let papel = "";
-  if (user) {
-    const { data: perfil } = await supabase
-      .from("perfis")
-      .select("papel")
-      .eq("id", user.id)
-      .single();
-    papel = perfil?.papel ?? "";
-  }
-
   return {
+    erro: erroObras || erroPlantas,
+    usuarioId: perfil.id,
     obras: (obras ?? []) as Pick<ObraRow, "id" | "nome">[],
     responsaveis: (perfis ?? []) as Pick<PerfilRow, "id" | "nome">[],
     supervisores: (perfis ?? []) as Pick<PerfilRow, "id" | "nome">[],
@@ -290,7 +280,7 @@ async function buscarOpcoes() {
       obra_id: string;
       obras: { nome: string } | null;
     }[],
-    podeExcluir: papel === "admin" || papel === "gestor",
+    podeExcluir: perfil.eGestor,
   };
 }
 
@@ -335,9 +325,10 @@ function mapearTarefasParaPlanta(tarefas: TarefaComDados[]): TarefaPlanta[] {
 export default async function TarefasPage({
   searchParams,
 }: {
-  searchParams: Promise<Record<string, string | undefined>>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const params = await searchParams;
+  const params = Object.fromEntries(Object.entries(await searchParams)
+    .map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
 
   const statusValido = ["pendente", "em_execucao", "concluido", "aprovado", "reprovado"];
   const prioridadeValida: PrioridadeTarefa[] = ["baixa", "media", "alta", "urgente"];
@@ -373,6 +364,13 @@ export default async function TarefasPage({
     buscarOpcoes(),
     buscarTarefas(filtrosBase),
   ]);
+  const obra = opcoes.obras.find((o) => o.id === params.obra);
+  const voltar = retornoJornada(params.voltar, obra ? ["/painel", `/obras/${obra.id}`] : ["/painel"]);
+  if (opcoes.erro) return <FalhaConsulta>Não foi possível carregar as obras e plantas. Seus filtros foram mantidos.</FalhaConsulta>;
+  if (params.obra && !obra) return <>
+    <VoltarJornada href="/obras">Voltar para obras</VoltarJornada>
+    <p role="alert">Obra indisponível ou sem acesso. Confira o link com a gestão.</p>
+  </>;
   const plantaSelecionada = params.planta
     ? opcoes.plantas.find((planta) => planta.id === params.planta)
     : undefined;
@@ -384,50 +382,42 @@ export default async function TarefasPage({
     planta: plantaCompativel ? params.planta : undefined,
   };
   if (params.planta && !plantaCompativel) {
-    const parametrosNormalizados = new URLSearchParams();
-    for (const [chave, valor] of Object.entries(params)) {
-      if (chave !== "planta" && valor) parametrosNormalizados.set(chave, valor);
-    }
-    const queryNormalizada = parametrosNormalizados.toString();
-    redirect(queryNormalizada ? `/tarefas?${queryNormalizada}` : "/tarefas");
+    const atuais = { get: (chave: string) => params[chave] ?? null };
+    return <>
+      <p role="alert">A planta não está disponível nesta obra. Nenhuma tarefa foi selecionada.</p>
+      <VoltarJornada href={atualizarFiltrosTarefas(atuais, { planta: "" })}>Ver tarefas sem o filtro de planta</VoltarJornada>
+    </>;
   }
   const tarefas = tarefasConsultadas;
   const dadosPlanta = filtros.planta ? await buscarPlantaCompleta(filtros.planta) : null;
   const { obras, responsaveis, supervisores, executores, plantas, tags, catalogoPrecos, medicoes, podeExcluir } = opcoes;
 
-  const temFiltros = Object.values(filtros).some(Boolean);
+  const temFiltros = Object.entries(filtros).some(([chave, valor]) => chave !== "obra" && chave !== "ordenar" && valor);
 
-  const tarefasPlanta = dadosPlanta ? mapearTarefasParaPlanta(tarefas) : undefined;
+  const tarefasPlanta = tarefas && dadosPlanta ? mapearTarefasParaPlanta(tarefas) : undefined;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-4">
+      {(voltar || obra) && <VoltarJornada href={voltar ?? `/obras/${obra?.id}`}>
+        {voltar?.startsWith("/painel") ? "Voltar ao painel" : "Voltar à obra"}
+      </VoltarJornada>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-superficie-900">Tarefas</h1>
-          <p className="mt-1 text-sm text-superficie-500">
-            Acompanhe e gerencie as tarefas dos canteiros.
-          </p>
+          <p className="text-sm font-medium text-superficie-600">{obra?.nome ?? "Todas as obras"}</p>
         </div>
-        <div className="flex gap-2">
-          {podeExcluir && (
-            <Link href="/tarefas/tags">
-              <Botao variante="secundario">
-                Gerenciar tags
-              </Botao>
-            </Link>
-          )}
-          <Link href="/tarefas/nova">
-            <Botao variante="primario">
-              <Plus className="h-4 w-4" />
-              Nova tarefa
-            </Botao>
+        {podeExcluir && <div className="flex flex-wrap gap-3">
+          <Link href="/tarefas/tags" className="inline-flex min-h-11 items-center text-sm font-medium text-superficie-700">Gerenciar tags</Link>
+          <Link href={obra ? `/tarefas/nova?obra=${obra.id}` : "/tarefas/nova"} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-azul-600 px-4 text-sm font-medium text-white">
+            <Plus aria-hidden className="size-4" /> Nova tarefa
           </Link>
-        </div>
+        </div>}
       </div>
 
       <Cartao>
         <CartaoConteudo>
           <FiltrosTarefas
+            key={params.busca}
             obras={obras}
             responsaveis={responsaveis}
             supervisores={supervisores}
@@ -439,7 +429,8 @@ export default async function TarefasPage({
         </CartaoConteudo>
       </Cartao>
 
-      <AreaTarefas
+      {!tarefas ? <FalhaConsulta>Não foi possível carregar as tarefas. Seus filtros foram mantidos.</FalhaConsulta> : <AreaTarefas
+        usuarioId={opcoes.usuarioId}
         tarefas={tarefas}
         podeExcluir={podeExcluir}
         temFiltros={temFiltros}
@@ -451,7 +442,7 @@ export default async function TarefasPage({
         dadosPlanta={dadosPlanta}
         tarefasPlanta={tarefasPlanta}
         paginaInicial={filtros.pagina ? Number(filtros.pagina) : undefined}
-      />
+      />}
     </div>
   );
 }

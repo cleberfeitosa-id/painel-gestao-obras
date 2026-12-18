@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { VoltarModulo } from "@/components/obras/jornada";
 import {
   ArrowLeft,
   Box,
@@ -162,9 +162,9 @@ export function ComandosIfc(p: {
   return (
     <>
       <header className="topo-ifc">
-        <Link href={`/obras/${p.obra.id}`} aria-label="Voltar à obra">
+        <VoltarModulo modulo="bim" obra={p.obra.id}>
           <ArrowLeft />
-        </Link>
+        </VoltarModulo>
         <div className="contexto-ifc">
           <b>
             {p.obra.nome}
