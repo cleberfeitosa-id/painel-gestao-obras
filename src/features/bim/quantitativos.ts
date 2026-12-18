@@ -37,6 +37,9 @@ type Linha = {
   Items?: Ref[];
   Position?: Ref;
   Depth?: Ref;
+  SweptArea?: Ref;
+  Radius?: Ref;
+  RepresentationIdentifier?: { value: string };
   Location?: Ref;
   Axis?: Ref;
   RefDirection?: Ref;
@@ -75,12 +78,52 @@ type Linha = {
   Unit?: Ref;
   NominalValue?: { value: string | number; name: string };
   AreaValue?: { value: number; name: string };
+  WeightValue?: { value: number; name: string };
   VolumeValue?: { value: number; name: string };
   LengthValue?: { value: number; name: string };
+  NominalDiameter?: Ref;
+  BarLength?: Ref;
+  SteelGrade?: { value: string };
   CountValue?: { value: number; name: string };
   Prefix?: { value: string };
   UnitType?: { value: string };
 };
+// Em projetos sem Qto_PileBaseQuantities, a extrusao e uma evidencia
+// geometrica. Nao confundir Depth com a profundidade de perfuracao.
+export function medidasEstaca(
+  representacao: number,
+  ler: (id: number) => Linha,
+  metros?: number,
+): Campo[] {
+  if (!metros || !Number.isFinite(metros) || metros <= 0) return [];
+  const corpos = ler(representacao)
+    ?.Representations?.map((r) => ler(r.value))
+    .filter((r) => r?.RepresentationIdentifier?.value === "Body");
+  if (corpos?.length !== 1 || corpos[0].Items?.length !== 1) return [];
+  const solido = ler(corpos[0].Items[0].value);
+  if (
+    solido?.type !== IFC.IFCEXTRUDEDAREASOLID ||
+    !solido.SweptArea ||
+    !solido.Depth
+  )
+    return [];
+  const perfil = ler(solido.SweptArea.value);
+  if (perfil?.type !== IFC.IFCCIRCLEPROFILEDEF || !perfil.Radius) return [];
+  const comprimento = solido.Depth.value * metros,
+    diametro = perfil.Radius.value * 2 * metros;
+  if (![comprimento, diametro].every((n) => n > 0 && Number.isFinite(n)))
+    return [];
+  const conjunto = "IfcPile · extrusão circular";
+  return [
+    {
+      conjunto,
+      nome: "Comprimento modelado",
+      unidade: "m",
+      valor: comprimento,
+    },
+    { conjunto, nome: "Diâmetro", unidade: "m", valor: diametro },
+  ];
+}
 export function normalizar(s: string) {
   return s
     .normalize("NFD")
@@ -233,6 +276,7 @@ export function lerModelo(
         p.AreaValue ??
         p.LengthValue ??
         p.VolumeValue ??
+        p.WeightValue ??
         p.CountValue;
       if (valor?.value == null) continue;
       const campo: Campo = {
@@ -250,6 +294,13 @@ export function lerModelo(
               : valor.name === "IFCVOLUMEMEASURE"
                 ? escala("VOLUMEUNIT", "CUBIC_METRE", 3, p.Unit)
                 : undefined;
+        if (valor.name === "IFCMASSMEASURE" || p.WeightValue) {
+          const gramas = escala("MASSUNIT", "GRAM", 1, p.Unit);
+          if (gramas) {
+            campo.valor *= gramas / 1000;
+            campo.unidade = "kg";
+          }
+        }
         if (valor.name === "IFCCOUNTMEASURE" || p.CountValue)
           campo.unidade = "un.";
         if (medida) {
@@ -354,10 +405,12 @@ export function lerModelo(
     for (let i = 0; atual && i < 32; i++) {
       const o = ler(atual);
       if (o?.type === IFC.IFCSPACE && !ambiente) {
-        const sala = o.Name?.value?.trim(), descricao = o.LongName?.value?.trim();
-        ambiente = sala && descricao && sala !== descricao
-          ? sala + " · " + descricao
-          : sala || descricao;
+        const sala = o.Name?.value?.trim(),
+          descricao = o.LongName?.value?.trim();
+        ambiente =
+          sala && descricao && sala !== descricao
+            ? sala + " · " + descricao
+            : sala || descricao;
       }
       if (
         o &&
@@ -388,6 +441,20 @@ export function lerModelo(
     const defs = new Set(conjuntos.get(exp));
     if (t) for (const d of ler(t)?.HasPropertySets ?? []) defs.add(d.value);
     const dados = Array.from(defs).flatMap(campos);
+    if (l.type === IFC.IFCPILE && l.Representation)
+      dados.push(...medidasEstaca(l.Representation.value, ler, metros));
+    if (l.type === IFC.IFCREINFORCINGBAR) {
+      const conjunto = "IfcReinforcingBar";
+      for (const [nome, v] of [
+        ["Diâmetro nominal", l.NominalDiameter],
+        ["Comprimento", l.BarLength],
+      ] as const) {
+        if (metros && v && Number.isFinite(v.value) && v.value > 0)
+          dados.push({ conjunto, nome, valor: v.value * metros, unidade: "m" });
+      }
+      if (l.SteelGrade?.value)
+        dados.push({ conjunto, nome: "Aço", valor: l.SteelGrade.value });
+    }
     for (const [nome, valor] of [
       ["Nome IFC", l.Name?.value],
       ["Descrição IFC", l.Description?.value],

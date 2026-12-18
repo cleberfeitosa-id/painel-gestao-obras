@@ -1,3 +1,4 @@
+import type { Orientacao } from "@/features/bim/vista-modelo";
 import * as THREE from "three";
 import type { Elemento } from "@/features/bim/quantitativos";
 import { transformar, type Matriz } from "@/features/bim/alinhamento";
@@ -6,12 +7,13 @@ import type { PontoPdf } from "@/lib/supabase/database.types";
 export type Captura = (p?: THREE.Vector3, item?: Elemento) => void;
 export type CenaPlanta = {
   cena: THREE.Scene;
-  topo: () => void;
+  orientar: (vista: Orientacao) => void;
+  filtrarPlanta: (nivel: string, simbolos?: ReadonlySet<number>) => void;
   centros: (
     ids: number[],
   ) => Promise<((PontoPdf & { z: number }) | undefined)[]>;
   selecionar: (item?: Elemento) => void;
-  capturar: (f: Captura) => () => void;
+  capturar: (f: Captura, ponto?: boolean, snap?: boolean) => () => void;
 };
 
 export function projetarPagina(

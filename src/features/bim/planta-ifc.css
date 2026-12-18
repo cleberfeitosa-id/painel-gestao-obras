@@ -177,3 +177,30 @@
     }
   }
 }
+.inspecao-ifc .planta-ifc {
+  .diagnostico {
+    margin: 8px 0;
+  }
+  .diagnostico p + p {
+    margin-top: 6px;
+  }
+  .pagina-pdf i[data-revisando="true"] {
+    background: #075c55;
+    outline: 3px solid #7fe6d4;
+  }
+  .par-ifc {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 0;
+    border-bottom: 1px solid #dce7eb;
+    span {
+      flex: 1 1 115px;
+    }
+    button {
+      color: #075c55;
+      background: #eaf6f3;
+    }
+  }
+}

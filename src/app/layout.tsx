@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { AnotacoesDev } from "@/components/layout/anotacoes-dev";
 import { CONFIGURACAO_APLICACAO } from "@/lib/configuracao-aplicacao";
 import "./globals.css";
 
@@ -36,7 +37,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         "--branding-cor-destaque": CONFIGURACAO_APLICACAO.corDestaque,
       } as React.CSSProperties}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        {children}
+        {process.env.NODE_ENV === "development" && <AnotacoesDev />}
+      </body>
     </html>
   );
 }

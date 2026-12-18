@@ -1,6 +1,18 @@
 "use client";
 
 import "./planta-ifc.css";
+import "./espaco-ifc.css";
+
+import { prepararSnap } from "@/features/bim/captura-ifc";
+import {
+  foraDaVista,
+  idsParaIsolar,
+  orientacoes,
+  primeiroVisivel,
+  type Orientacao,
+  type RecorteCena,
+} from "@/features/bim/vista-modelo";
+import type { MapaPlanta } from "@/features/bim/tarefas-existentes";
 import type { CenaPlanta, Captura } from "@/features/bim/camada-planta";
 import { SelecaoObra } from "@/features/bim/selecao-obra";
 import {
@@ -18,7 +30,7 @@ import {
   type EntradaIfc,
   type LeituraIfc,
 } from "@/features/bim/derivado-ifc";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useMemo, useEffect, useEffectEvent, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import type { Servico } from "@/features/bim/execucao";
@@ -31,18 +43,17 @@ import {
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
+import { PanelsTopLeft, Calculator, X, ChevronsUpDown } from "lucide-react";
 import {
-  Orbit,
-  Footprints,
-  Plane,
-  Maximize,
-  HelpCircle,
-  PanelsTopLeft,
-  ChartNoAxesCombined,
-  Calculator,
-  Scan,
-  Layers,
-} from "lucide-react";
+  BarraSelecao,
+  ComandosIfc,
+  ListaSelecao,
+  type Painel,
+  type Vista,
+  type Interacao,
+} from "@/features/bim/comandos-ifc";
+import { AreaIfc, type Retangulo } from "@/features/bim/area-ifc";
+import { nomesEscopo, type EscopoPecas } from "@/features/bim/escopo-trabalho";
 import { RelatorioImportacao } from "@/features/bim/relatorio-importacao";
 import type { Relatorio } from "@/features/bim/relatorio";
 import type { Elemento } from "@/features/bim/quantitativos";
@@ -67,6 +78,8 @@ const PainelOrcamento = dynamic(
 );
 
 export default function Visualizador({
+  arquivos,
+  compatibilizar,
   equipe = [],
   retomar,
   plantas,
@@ -75,6 +88,8 @@ export default function Visualizador({
   arquivo,
   escopo,
 }: {
+  arquivos: React.ReactNode;
+  compatibilizar: (sha: string) => React.ReactNode;
   equipe?: EquipeIfc;
   retomar?: Retomada;
   plantas?: { id: string; nome: string }[];
@@ -83,46 +98,89 @@ export default function Visualizador({
   arquivo: EntradaIfc;
   escopo: string;
 }) {
-  const captura = useRef<Captura | null>(null);
+  const captura = useRef<{ f: Captura; ponto: boolean; snap: boolean } | null>(
+    null,
+  );
+  const [capturando, indicarCaptura] = useState(false);
+  const [mascara, definirMascara] = useState<RecorteCena>({
+    ocultos: new Set(),
+  });
+  const [bloqueados, bloquear] = useState<ReadonlySet<number>>(new Set());
+  const [folha, registrarMapa] = useState<MapaPlanta>();
   const [ambiente, integrar] = useState<CenaPlanta>();
   const [grupo, definirGrupo] = useState<Escolhida[]>([]);
   const [tarefa, definirTarefa] = useState<Retomada>();
   const [verPeca, mirar] = useState<Escolhida>();
-  const [planta, mostrarPlanta] = useState(false);
+  const [vista, ver] = useState<Vista>("3d");
+  const [carregouPlanta, carregarPlanta] = useState(false);
+  const [alinhado, alinhar] = useState(false);
+  const [interacao, interagir] = useState<Interacao>("inspecionar");
+  const [busca, buscar] = useState("");
+  const [regra, definirRegra] = useState<Servico>("elemento");
+  const [conjunto, escolherConjunto] = useState<EscopoPecas>("selecao");
+  const [anterior, memorizar] = useState<{
+    grupo: Escolhida[];
+    tarefa?: Retomada;
+  }>();
+  const [corte, recortar] = useState(100);
+  const [expandido, expandir] = useState(false);
+  const arrastePainel = useRef<number | null>(null);
+  const comandos = useRef<{
+    paraIsolar: (itens: Elemento[]) => Set<number>;
+    alterarVista: (r: Partial<RecorteCena>) => void;
+    lembrar: () => void;
+    anterior: () => void;
+    corte: (p: number) => void;
+    area: (r: Retangulo) => void;
+  }>(null);
+
   const [itens, listar] = useState<Elemento[]>([]);
   const pedidoOrcamento = useSearchParams().get("orcamento") || undefined;
+  const [orcamento, escolherOrcamento] = useState(pedidoOrcamento);
   const [recorte, orcar] = useState<{
+    escopo: EscopoPecas;
     itens?: Elemento[];
     servico: Servico;
-  } | null>(podeOrcar && pedidoOrcamento ? { servico: "elemento" } : null);
+  } | null>(
+    podeOrcar && pedidoOrcamento
+      ? { servico: "elemento", escopo: "modelo" }
+      : null,
+  );
   const [sha, identificar] = useState("");
-  const plantaAberta = useEffectEvent(() => planta && !recorte);
   const [apontado, apontar] = useState<Elemento>();
   const [recolhido, recolher] = useState(false);
   const orcamentoAberto = useEffectEvent(() => recorte);
   const [atual, selecionar] = useState<Elemento>();
-  const [painel, exibir] = useState(false),
+  const [painel, exibir] = useState<Painel | undefined>(
+      recorte ? "orcamento" : undefined,
+    ),
     [livre, ocultar] = useState(false),
     [ajuda, explicar] = useState(false);
+  const capturarPlanta = useEffectEvent(() =>
+    vista !== "3d" &&
+    !livre &&
+    (captura.current?.ponto || (!recorte && !painel))
+      ? captura.current
+      : null,
+  );
+  const varias = useEffectEvent(() => interacao === "varias" && !recorte);
+  const alternarNaCena = useEffectEvent((e: Elemento) => alternarPeca(e));
+  const incluirArea = useEffectEvent((lista: Elemento[]) => {
+    if (recorte || interacao !== "varias" || livre) return;
+    if (!lista.length) avisar("Nenhuma peça identificada nesta área.");
+    else adicionar(lista.map((item) => ({ item })));
+  });
   const [modo, mudar] = useState<Modo>("orbita"),
     [aviso, avisar] = useState("");
   const nav = useRef<ReturnType<typeof navegacao> | null>(null);
-  const [origem, filtrar] = useState("");
-  const fonte = useRef("");
   const coresAtuais = useRef<Cores>(new Map());
   const [extra, ativar] = useState<Camada>();
+  const anotacoes = useRef<Camada | undefined>(undefined);
   const [percurso, setPercurso] = useState<Elemento[]>([]);
   const [legenda, legendar] = useState("");
   const [cobertura, registrar] = useState("");
   const acao = useRef<
-    (
-      itens: Elemento[],
-      foco?: boolean,
-      cores?: Cores,
-      soGrupo?: boolean,
-      opcoes?: Camada,
-      emRevisao?: boolean,
-    ) => void
+    (itens: Elemento[], foco?: boolean, cores?: Cores, opcoes?: Camada) => void
   >(() => {});
   const [marcados, marcar] = useState<Elemento[]>();
   const sessao = useRef<{
@@ -135,7 +193,9 @@ export default function Visualizador({
       try {
         const lista = recuperarSelecao(retomar.ancora, hash, elementos);
         definirGrupo(lista);
+        orcar(null);
         definirTarefa(retomar);
+        exibir("tarefas");
         acao.current(
           lista.map((p) => p.item),
           true,
@@ -156,13 +216,19 @@ export default function Visualizador({
         const grupo = Array.from(conjunto);
         marcar(grupo);
         avisar("");
-        acao.current(grupo.length ? grupo : base, false, coresAtuais.current);
+        acao.current(
+          grupo.length || anotacoes.current ? grupo : base,
+          false,
+          coresAtuais.current,
+          anotacoes.current,
+        );
       },
     };
     sessao.current.alternar();
   }
   const [relatorio, relatar] = useState<Relatorio>();
   const quadro = useRef<HTMLDivElement>(null);
+  const [falha, falhou] = useState(false);
   const [estado, mostrar] = useState("Abrindo modelo…");
 
   useEffect(() => {
@@ -207,6 +273,7 @@ export default function Visualizador({
         const erro = await erroArquivoIfc(arquivo.original);
         signal.throwIfAborted();
         if (erro) {
+          falhou(true);
           mostrar(erro);
           return;
         }
@@ -247,21 +314,6 @@ export default function Visualizador({
       renderer.setClearColor(0xe6eef2);
       renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
       const cena = new THREE.Scene();
-      const pontos = new THREE.Points(
-        new THREE.BufferGeometry(),
-        new THREE.PointsMaterial({
-          vertexColors: true,
-          size: 5,
-          sizeAttenuation: false,
-          depthTest: false,
-          depthWrite: false,
-          transparent: true,
-          opacity: 0.88,
-        }),
-      );
-      pontos.visible = false;
-      pontos.renderOrder = 1000;
-      cena.add(pontos);
       const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 1000);
       const controles = new OrbitControls(camera, renderer.domElement);
       const luz = new THREE.DirectionalLight(0xffffff, 2);
@@ -312,8 +364,6 @@ export default function Visualizador({
         controles.dispose();
         renderer.setAnimationLoop(null);
         renderer.domElement.remove();
-        pontos.geometry.dispose();
-        pontos.material.dispose();
         renderer.dispose();
         renderer.forceContextLoss();
         void Promise.allSettled([inicializacao, pendente, ...operacoes]).then(
@@ -349,6 +399,90 @@ export default function Visualizador({
         },
       );
       nav.current = mover;
+      let vistaAnterior:
+        | { posicao: THREE.Vector3; alvo: THREE.Vector3 }
+        | undefined;
+      const lembrar = () => {
+        vistaAnterior = {
+          posicao: camera.position.clone(),
+          alvo: controles.target.clone(),
+        };
+      };
+      let clique = 0;
+      let versao = 0;
+      let recorteCena: RecorteCena = { ocultos: new Set() };
+      let fora: ReadonlySet<number> = new Set();
+      let aplicado: ReadonlySet<number> = fora;
+      let enquadramento = 0;
+      comandos.current = {
+        paraIsolar: (lista) =>
+          idsParaIsolar(lista, geometria, porId, recorteCena),
+        alterarVista(patch) {
+          ++enquadramento;
+          recorteCena = { ...recorteCena, ...patch };
+          fora = foraDaVista(geometria, porId, recorteCena);
+          bloquear(fora);
+          definirMascara(recorteCena);
+          snap.limpar();
+          acao.current([]);
+        },
+        lembrar,
+        anterior() {
+          ++enquadramento;
+          const v = vistaAnterior;
+          if (!v) {
+            avisar("Ainda não há uma vista anterior.");
+            return;
+          }
+          lembrar();
+          mover.definir("orbita");
+          camera.position.copy(v.posicao);
+          controles.target.copy(v.alvo);
+          controles.update();
+          atualizar();
+        },
+        corte(percentual) {
+          ++clique;
+          snap.limpar();
+          const { min, max } = modelo.box;
+          const y = min.y + ((max.y - min.y) * percentual) / 100;
+          renderer.clippingPlanes =
+            percentual === 100
+              ? []
+              : [new THREE.Plane(new THREE.Vector3(0, -1, 0), y)];
+          modelo.useClippingPlanes(renderer.clippingPlanes);
+          atualizar();
+        },
+        area(r) {
+          const pedido = ++clique;
+          void acompanhar(
+            pendente.then(() =>
+              signal.aborted || pedido !== clique
+                ? null
+                : modelo.rectangleRaycast({
+                    camera,
+                    dom: renderer.domElement,
+                    topLeft: new THREE.Vector2(r.x, r.y),
+                    bottomRight: new THREE.Vector2(r.direita, r.base),
+                    fullyIncluded: false,
+                  }),
+            ),
+          )
+            .then((hit) => {
+              if (!signal.aborted && pedido === clique)
+                incluirArea(
+                  (hit?.localIds ?? []).flatMap((id) =>
+                    fora.has(id) ? [] : (porId.get(id) ?? []),
+                  ),
+                );
+            })
+            .catch(() => {
+              if (!signal.aborted)
+                avisar("Não foi possível selecionar a área. Use a lista.");
+            });
+        },
+      };
+
       renderer.setAnimationLoop((tempo) => {
         mover.quadro(tempo);
         // Mais precisao longe da obra sem cortar o interior ao caminhar.
@@ -422,14 +556,31 @@ export default function Visualizador({
       const elementos = inventario.sort((a, b) =>
         a.nome.localeCompare(b.nome, "pt-BR"),
       );
+      const geometria = new Set(await modelo.getItemsIdsWithGeometry());
+      const pendencias = elementos.filter(
+        (e) => e.colide || e.id === undefined || !geometria.has(e.id),
+      );
+      // O ExpressID identifica a ocorrencia nesta revisao, nunca substitui o GlobalId na tarefa.
+      if (pendencias.length) {
+        const guids = await modelo.getGuidsByLocalIds(
+          pendencias.map((e) => e.exp),
+        );
+        const usados = new Set(
+          elementos.flatMap((e) => (e.id === undefined ? [] : [e.id])),
+        );
+        pendencias.forEach((e, i) => {
+          if (geometria.has(e.exp) && !usados.has(e.exp) && guids[i] === e.guid)
+            e.id = e.exp;
+          else if (e.id !== undefined && !geometria.has(e.id)) delete e.id;
+        });
+      }
+      signal.throwIfAborted();
       const porId = new Map(
-        elementos.filter((e) => e.id !== undefined).map((e) => [e.id, e]),
+        elementos.filter((e) => e.id !== undefined).map((e) => [e.id!, e]),
       );
       camada = camadaEletrica(modelo, cena, alvo, camera, elementos);
       listar(elementos);
       motor.setGhostOpacity(0.12);
-      const geometria = new Set(await modelo.getItemsIdsWithGeometry());
-      signal.throwIfAborted();
       const visiveis = new Set(
         elementos
           .filter((e) => e.id !== undefined && geometria.has(e.id))
@@ -454,60 +605,61 @@ export default function Visualizador({
         semGeometria,
         avisos,
       });
-      let versao = 0;
-      let isolada = "";
       let completo = false;
-      let restrito = false;
-      acao.current = (
-        grupo,
-        foco = false,
-        cores = new Map(),
-        soGrupo = false,
-        opcoes,
-        emRevisao = false,
-      ) => {
+      const dom = renderer.domElement;
+      const snap = prepararSnap(
+        modelo,
+        camera,
+        renderer,
+        signal,
+        () => fora,
+        () => !!captura.current?.snap,
+        acompanhar,
+      );
+      acao.current = (grupo, foco = false, cores = new Map(), opcoes) => {
+        clique++;
+        if (foco) {
+          ++enquadramento;
+          lembrar();
+        }
+        const excluidos = fora;
+        const destaques = grupo.filter(
+          (item) =>
+            item.id !== undefined &&
+            geometria.has(item.id) &&
+            !excluidos.has(item.id),
+        );
+        anotacoes.current = opcoes?.dadosIfc ? opcoes : undefined;
         ativar(opcoes);
         legendar("");
         setPercurso([]);
-        const origemPedida = fonte.current;
+
         if (grupo.length) avisar("");
         registrar(grupo.length ? "Preparando destaque completo…" : "");
         const porCor = new Map<string, number[]>();
-        for (const item of grupo) {
+        for (const item of destaques) {
           if (item.id === undefined || !geometria.has(item.id)) continue;
-          const cor = cores.get(item) ?? "#008775";
+          const cor = cores.get(item);
+          if (!cor) continue;
           if (!porCor.has(cor)) porCor.set(cor, []);
           porCor.get(cor)!.push(item.id);
         }
         const pedido = ++versao;
-        const ids = grupo.flatMap((item) =>
-          item.id === undefined || !geometria.has(item.id) ? [] : [item.id],
-        );
+        const ids = destaques.map((e) => e.id!);
         pendente = pendente
           .then(async () => {
             if (signal.aborted || versao !== pedido) return;
             camada?.limpar();
-            pontos.visible = false;
             modelo.clearGhost();
             await modelo.resetHighlight();
-            if (isolada !== origemPedida || restrito || soGrupo) {
-              await modelo.resetVisible();
-              if (soGrupo && ids.length) {
-                const visiveis = new Set(ids);
-                const ocultos = Array.from(geometria).filter(
-                  (id) => !visiveis.has(id),
-                );
-                if (ocultos.length) await modelo.setVisible(ocultos, false);
-              } else if (origemPedida) {
-                const ocultos = Array.from(geometria).filter(
-                  (id) => porId.get(id)?.origem !== origemPedida,
-                );
-                if (ocultos.length) await modelo.setVisible(ocultos, false);
-              }
-              restrito = soGrupo;
-              isolada = origemPedida;
+            if (aplicado !== excluidos) {
+              const exibir = [...aplicado].filter((id) => !excluidos.has(id));
+              const esconder = [...excluidos].filter((id) => !aplicado.has(id));
+              if (exibir.length) await modelo.setVisible(exibir, true);
+              if (esconder.length) await modelo.setVisible(esconder, false);
+              aplicado = excluidos;
             }
-            const integral = ids.length > 0 || !!origemPedida;
+            const integral = ids.length > 0 || !!excluidos.size;
             if (completo !== integral) {
               await modelo.setLodMode(
                 integral ? LodMode.ALL_VISIBLE : LodMode.DEFAULT,
@@ -531,33 +683,10 @@ export default function Visualizador({
               }
             }
             if (pedido !== versao) return;
-            if (ids.length && !signal.aborted && (foco || ids.length > 1)) {
+            if (ids.length && !signal.aborted && foco) {
               const caixas = await modelo.getBoxes(ids);
               if (signal.aborted || pedido !== versao) return;
-              if (ids.length > 1 && !opcoes?.fios && !emRevisao) {
-                const centros: THREE.Vector3[] = [];
-                const rgb: number[] = [];
-                caixas.forEach((c, i) => {
-                  const e = porId.get(ids[i]);
-                  if (!e || c.isEmpty()) return;
-                  centros.push(c.getCenter(new THREE.Vector3()));
-                  rgb.push(
-                    ...new THREE.Color(cores.get(e) ?? "#008775").toArray(),
-                  );
-                });
-                if (centros.length) {
-                  pontos.geometry.dispose();
-                  pontos.geometry = new THREE.BufferGeometry().setFromPoints(
-                    centros,
-                  );
-                  pontos.geometry.setAttribute(
-                    "color",
-                    new THREE.Float32BufferAttribute(rgb, 3),
-                  );
-                  pontos.visible = true;
-                }
-              }
-              if (foco) {
+              {
                 const caixa = caixas.reduce(
                   (acc, c) => acc.union(c),
                   new THREE.Box3(),
@@ -583,7 +712,6 @@ export default function Visualizador({
                       .sub(controles.target)
                       .setLength(Math.max(0.6, distancia))
                       .add(controles.target);
-                    if (!emRevisao) ocultar(true);
                   }
                   controles.update();
                 }
@@ -591,7 +719,7 @@ export default function Visualizador({
             }
             if (opcoes && camada && !signal.aborted && pedido === versao) {
               const nota = await camada.desenhar(
-                grupo,
+                destaques,
                 opcoes,
                 () => !signal.aborted && pedido === versao,
               );
@@ -602,17 +730,15 @@ export default function Visualizador({
             }
             if (!signal.aborted) await motor.update(true);
             if (!signal.aborted && pedido === versao && grupo.length) {
-              const n = pontos.visible
-                ? pontos.geometry.getAttribute("position").count
-                : ids.length;
+              const n = ids.length;
               registrar(
                 n +
                   " de " +
                   grupo.length +
                   " com geometria localizada" +
                   (n < grupo.length
-                    ? " · confira identidades ou representações ausentes."
-                    : " · posições podem se sobrepor."),
+                    ? " · confira a visibilidade, os filtros e as representações."
+                    : "."),
               );
             }
           })
@@ -623,24 +749,83 @@ export default function Visualizador({
             }
           });
       };
+      function orientar(vista: Orientacao) {
+        lembrar();
+        const pedido = ++enquadramento;
+        const ids = fora.size
+          ? [...geometria].filter((id) => !fora.has(id))
+          : undefined;
+        if (ids && !ids.length) {
+          avisar(
+            "Nenhuma peça visível neste recorte. Confira o pavimento e os filtros.",
+          );
+          return;
+        }
+        void acompanhar(
+          ids ? modelo.getMergedBox(ids) : Promise.resolve(modelo.box),
+        )
+          .then((caixa) => {
+            if (signal.aborted || pedido !== enquadramento || caixa.isEmpty())
+              return;
+            mover.definir("orbita");
+            const direcao = new THREE.Vector3(
+              ...orientacoes[vista],
+            ).normalize();
+            caixa.getCenter(controles.target);
+            const distancia =
+              ((caixa.getSize(new THREE.Vector3()).length() * 0.56) /
+                Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) *
+              Math.max(1, 1 / camera.aspect);
+            camera.position
+              .copy(controles.target)
+              .addScaledVector(direcao, Math.max(0.6, distancia));
+            controles.update();
+            atualizar();
+            snap.limpar();
+            if (captura.current?.ponto) dom.style.cursor = "crosshair";
+          })
+          .catch(() => {
+            if (!signal.aborted)
+              avisar("Não foi possível enquadrar esta vista.");
+          });
+      }
       integrar({
         cena,
-        capturar(f) {
-          captura.current = f;
+        orientar,
+        filtrarPlanta(nivel, simbolos) {
+          if (
+            signal.aborted ||
+            ((recorteCena.nivel ?? "") === nivel &&
+              recorteCena.simbolos === simbolos)
+          )
+            return;
+          const mudou = recorteCena.nivel !== nivel;
+          comandos.current?.alterarVista({ nivel, simbolos });
+          if (mudou && nivel) orientar("Superior");
+        },
+        capturar(f, ponto = false, encaixar = false) {
+          if (ponto) {
+            mover.definir("orbita");
+            interagir("inspecionar");
+            indicarCaptura(true);
+            dom.style.cursor = "crosshair";
+            controles.enablePan = false;
+            controles.enableRotate = false;
+          }
+          captura.current = { f, ponto, snap: ponto && encaixar };
           return () => {
-            if (captura.current === f) captura.current = null;
+            if (captura.current?.f !== f) return;
+            captura.current = null;
+            if (ponto) {
+              snap.limpar();
+              indicarCaptura(false);
+              dom.style.cursor = "grab";
+              controles.enablePan = true;
+              controles.enableRotate = true;
+            }
           };
         },
         selecionar: (item) => acao.current(item ? [item] : []),
-        topo: () => {
-          nav.current?.definir("orbita");
-          const distancia = camera.position.distanceTo(controles.target);
-          camera.position
-            .copy(controles.target)
-            .add(new THREE.Vector3(0, distancia, 0.00001));
-          controles.update();
-          atualizar();
-        },
         centros: async (ids) => {
           const caixas = await acompanhar(modelo.getBoxes(ids));
           signal.throwIfAborted();
@@ -651,61 +836,93 @@ export default function Visualizador({
           });
         },
       });
-      const dom = renderer.domElement;
-      let inicio = new THREE.Vector2();
+      const inicio = new THREE.Vector2();
+      let consumido = false;
+      const atingir = async (
+        mouse: THREE.Vector2,
+        pedido: number,
+        lote?: Set<number>,
+      ) => {
+        await pendente;
+        if (signal.aborted || pedido !== clique) return;
+        const hits = await modelo.raycastAll({ camera, mouse, dom });
+        return primeiroVisivel(hits, fora, renderer.clippingPlanes, lote);
+      };
       dom.addEventListener(
         "pointerdown",
         (e) => {
-          inicio = new THREE.Vector2(e.clientX, e.clientY);
+          if (!e.isPrimary) return;
+          consumido = false;
+          inicio.set(e.clientX, e.clientY);
         },
         { signal },
+      );
+      // A captura de referencia tem precedencia sobre a inspecao e a orbita.
+      dom.addEventListener(
+        "pointerup",
+        (e) => {
+          const pegar = capturarPlanta();
+          if (!pegar?.ponto || e.button !== 0 || !e.isPrimary) return;
+          consumido = true;
+          const mouse = new THREE.Vector2(e.clientX, e.clientY);
+          if (inicio.distanceTo(mouse) > 8) {
+            avisar("Clique sem arrastar na referência do IFC.");
+            return;
+          }
+          const pedido = ++clique;
+          const valido = () =>
+            !signal.aborted && pedido === clique && capturarPlanta() === pegar;
+          const registrarPonto = async () => {
+            await pendente;
+            if (!valido()) return;
+            const v =
+              pegar.snap && !e.altKey
+                ? await snap.buscar(mouse).catch(() => undefined)
+                : undefined;
+            const hit = v?.hit ?? (await atingir(mouse, pedido));
+            if (!valido()) return;
+            avisar("");
+            pegar.f(hit?.point, hit ? porId.get(hit.localId) : undefined);
+          };
+          void acompanhar(registrarPonto()).catch(() => {
+            if (valido()) pegar.f();
+          });
+        },
+        { signal, capture: true },
       );
       dom.addEventListener(
         "click",
         (e) => {
           const mouse = new THREE.Vector2(e.clientX, e.clientY);
-          if (inicio.distanceTo(mouse) > 4) return;
-          const pegar = plantaAberta() ? captura.current : null;
-          if (pegar) {
-            acompanhar(modelo.raycast({ camera, mouse, dom }))
-              .then((hit) => {
-                if (!signal.aborted && captura.current === pegar)
-                  pegar(hit?.point, hit ? porId.get(hit.localId) : undefined);
-              })
-              .catch(() => {
-                if (!signal.aborted && captura.current === pegar) pegar();
-              });
-            return;
-          }
-          if (plantaAberta()) return;
+          if (consumido || inicio.distanceTo(mouse) > 4) return;
+          const pedido = ++clique;
+          const pegar = capturarPlanta();
+          if (pegar?.ponto) return;
           const revisao = orcamentoAberto();
-          const lote = revisao ? null : sessao.current;
-          if (lote) {
-            acompanhar(modelo.raycastAll({ camera, mouse, dom }))
-              .then((hits) => {
-                if (signal.aborted || sessao.current !== lote) return;
-                const alvo = hits
-                  ?.filter((h) => lote.ids.has(h.localId))
-                  .sort((a, b) => a.distance - b.distance)[0];
-                const item = alvo && porId.get(alvo.localId);
-                if (item) lote.alternar(item);
-                else avisar("Clique numa peça do grupo ou marque pela lista.");
-              })
-              .catch(() => {
-                if (!signal.aborted && sessao.current === lote)
-                  avisar("Use a lista para marcar esta peça.");
-              });
-            return;
-          }
-          acompanhar(modelo.raycast({ camera, mouse, dom }))
+          const lote = revisao || pegar ? null : sessao.current;
+          acompanhar(atingir(mouse, pedido, lote?.ids))
             .then((hit) => {
               if (
                 signal.aborted ||
-                plantaAberta() ||
+                pedido !== clique ||
+                capturarPlanta() !== pegar ||
                 orcamentoAberto() !== revisao
               )
                 return;
               const item = hit ? porId.get(hit.localId) : undefined;
+              if (pegar) {
+                pegar.f(hit?.point, item);
+                return;
+              }
+              if (lote) {
+                if (sessao.current !== lote) return;
+                if (item) lote.alternar(item);
+                else
+                  avisar(
+                    "Clique numa peça visível do grupo ou marque pela lista.",
+                  );
+                return;
+              }
               if (revisao) {
                 if (item && revisao.itens && !revisao.itens.includes(item)) {
                   avisar("Peça fora da seleção em conferência.");
@@ -720,18 +937,27 @@ export default function Visualizador({
                 return;
               }
               if (sessao.current) return;
+              if (hit && !item) {
+                avisar(
+                  `Geometria #${hit.localId} fora do inventário. Confira a classe e o GlobalId no IFC de origem. A seleção foi mantida.`,
+                );
+                return;
+              }
+              if (varias()) {
+                if (item) alternarNaCena(item);
+                return;
+              }
               selecionar(item);
               acao.current(item ? [item] : []);
               if (item) {
-                exibir(true);
+                exibir("consulta");
                 ocultar(false);
               }
-              if (hit && !item)
-                avisar("Geometria sem vínculo único no inventário IFC.");
-              else if (item) avisar("");
+              avisar("");
             })
             .catch(() => {
-              if (!signal.aborted) avisar("Falha ao selecionar.");
+              if (!signal.aborted && pedido === clique)
+                avisar("Falha ao selecionar.");
             });
         },
         { signal },
@@ -754,6 +980,7 @@ export default function Visualizador({
       if (signal.aborted) return;
       limpar();
       limpar = () => {};
+      falhou(true);
       mostrar("Falha ao abrir o modelo.");
     });
     return () => {
@@ -763,20 +990,99 @@ export default function Visualizador({
   }, [arquivo, escopo]);
 
   const pronto = estado.startsWith("Modelo aberto");
+  function desfazerSelecao() {
+    if (!anterior) return;
+    if (anterior.grupo.some((p) => bloqueados.has(p.item.id!))) {
+      avisar("Restaure a visibilidade antes de recuperar a seleção.");
+      return;
+    }
+    aplicarGrupo(anterior.grupo);
+    definirTarefa(anterior.tarefa);
+    memorizar(undefined);
+  }
   function aplicarGrupo(lista: Escolhida[]) {
+    memorizar({ grupo, tarefa });
+    escolherConjunto("selecao");
+    if (!lista.length) {
+      interagir("inspecionar");
+      coresAtuais.current.clear();
+    }
     definirGrupo(lista);
     mirar(undefined);
     definirTarefa(undefined);
     sessao.current = null;
     marcar(undefined);
     selecionar(undefined);
-    exibir(false);
-    fonte.current = "";
-    filtrar("");
-    acao.current(lista.map((p) => p.item));
+    if (painel === "consulta" || (!lista.length && painel === "lista"))
+      exibir(undefined);
+    acao.current(
+      lista.map((p) => p.item),
+      false,
+      undefined,
+      painel === "quantidades" && lista.length ? anotacoes.current : undefined,
+    );
     avisar("");
   }
+  function idsVisiveis(itens: Elemento[]) {
+    return itens.flatMap((e) =>
+      e.id !== undefined && !bloqueados.has(e.id) ? [e.id] : [],
+    );
+  }
+  function sairIsolamento() {
+    comandos.current?.alterarVista({ isolados: undefined });
+    acao.current(selecionadas);
+    avisar("");
+  }
+  function restaurar() {
+    comandos.current?.alterarVista({ isolados: undefined, ocultos: new Set() });
+    acao.current(grupo.map((p) => p.item));
+    avisar("");
+  }
+  function isolarPecas(itens: Elemento[], foco = false, cores?: Cores) {
+    const ids = comandos.current?.paraIsolar(itens);
+    if (!ids?.size) {
+      avisar(
+        "Nenhuma geometria deste grupo está disponível na vista. Confira os filtros e as peças ocultas.",
+      );
+      return;
+    }
+    comandos.current?.alterarVista({ isolados: ids });
+    if (!foco && painel === "consulta") abrir();
+    acao.current(itens, foco, cores, foco ? extra : undefined);
+  }
+  function usarGrupo(itens: Elemento[], servico?: Servico) {
+    try {
+      const referencias = new Map(grupo.map((p) => [p.item, p]));
+      const lista = unirSelecao(
+        [],
+        itens.map((item) => referencias.get(item) ?? { item }),
+      );
+      aplicarGrupo(lista);
+      if (servico) definirRegra(servico);
+      exibir("quantidades");
+    } catch (erro) {
+      avisar((erro as Error).message);
+    }
+  }
+  function esconderPecas(itens: Elemento[]) {
+    const ids = idsVisiveis(itens);
+    if (!ids.length) {
+      avisar("Nenhuma peça visível para ocultar.");
+      return;
+    }
+    const ocultos = new Set([...mascara.ocultos, ...ids]);
+    comandos.current?.alterarVista({ ocultos });
+    const restantes = grupo.filter(({ item }) => !ocultos.has(item.id!));
+    if (restantes.length !== grupo.length) aplicarGrupo(restantes);
+    else if (painel === "consulta") abrir();
+  }
   function adicionar(novas: Escolhida[]) {
+    if (
+      novas.some((p) => p.item.id !== undefined && bloqueados.has(p.item.id))
+    ) {
+      avisar("Há peças ocultas. Restaure a visibilidade antes de incluí-las.");
+      return;
+    }
     try {
       aplicarGrupo(unirSelecao(grupo, novas));
     } catch (err) {
@@ -795,51 +1101,275 @@ export default function Visualizador({
     selecionar(item);
     acao.current(item ? [item] : grupo.map((p) => p.item));
   }
+  function abrir(p?: Painel) {
+    if (recorte && p !== "orcamento") {
+      orcar(null);
+      apontar(undefined);
+      recolher(false);
+      acao.current(grupo.map((x) => x.item));
+    }
+    if (painel === "consulta" && p !== "consulta") escolher();
+    explicar(false);
+    expandir(false);
+    exibir(p);
+    if (p === "orcamento" && recorte) recolher(false);
+    if (p === "consulta") {
+      interagir("inspecionar");
+      selecionar(undefined);
+    }
+  }
+  function trocarVista(v: Vista) {
+    if (v === "sobrepor" && !alinhado) {
+      avisar("Confirme o alinhamento em Lado a lado antes de sobrepor.");
+      v = "lado";
+    } else avisar("");
+    if (v !== "3d") {
+      carregarPlanta(true);
+      nav.current?.definir("orbita");
+    }
+    ver(v);
+    interagir("inspecionar");
+    if (painel) abrir();
+  }
+  function mudarInteracao(i: Interacao) {
+    sessao.current = null;
+    marcar(undefined);
+    interagir(i);
+    if (i !== "inspecionar") {
+      nav.current?.definir("orbita");
+      if (painel === "consulta" || recorte) abrir();
+    }
+  }
+  useEffect(() => {
+    function sair(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        ocultar(false);
+        interagir("inspecionar");
+        explicar(false);
+        expandir(false);
+      }
+    }
+    window.addEventListener("keydown", sair);
+    return () => window.removeEventListener("keydown", sair);
+  }, []);
+
+  const comPainel = !!painel && !recolhido && !livre;
+  const selecionadas = grupo.map((x) => x.item);
+  const isoladas = useMemo(() => {
+    const ids = mascara.isolados;
+    return (
+      ids &&
+      itens.filter(
+        (e) => e.id !== undefined && ids.has(e.id) && !bloqueados.has(e.id),
+      )
+    );
+  }, [itens, mascara.isolados, bloqueados]);
+  const isolada =
+    !!mascara.isolados &&
+    selecionadas.length === mascara.isolados.size &&
+    selecionadas.every((e) => mascara.isolados?.has(e.id!));
+  const mostrarPlanta = vista !== "3d" && !livre;
+  const vistaAtiva = vista === "sobrepor" && !alinhado ? "lado" : vista;
+  const botaoFechar = (
+    <button aria-label="Recolher painel" onClick={() => abrir()}>
+      <X />
+    </button>
+  );
   return (
-    <>
-      <div
-        ref={quadro}
-        className={
-          planta && !livre && !recorte
-            ? "cena com-planta"
-            : recorte && !livre && !recolhido
-              ? "cena com-orcamento"
-              : "cena"
-        }
-      />
+    <div
+      className="espaco-ifc"
+      data-painel={comPainel}
+      data-amplo={expandido}
+      data-vista={mostrarPlanta ? vistaAtiva : "3d"}
+      data-livre={livre || !pronto}
+      data-campo={!!tarefa?.campo?.responsavel && painel === "tarefas"}
+    >
+      <div ref={quadro} className="cena">
+        {capturando && !livre && (
+          <div role="status" className="captura-ifc">
+            Clique no ponto correspondente no IFC
+          </div>
+        )}
+      </div>
       <div role="status" className={pronto ? "sr" : "centro vidro"}>
         {estado}
+        {falha && <div className="troca-arquivo">{arquivos}</div>}
       </div>
-      {pronto && !livre && !recorte && grupo.length > 0 && (
-        <SelecaoObra
-          grupo={grupo}
-          tarefa={tarefa}
-          equipe={equipe}
-          gerir={podeOrcar}
-          usuario={escopo.split(":")[0]}
-          obra={obra.id}
-          sha={sha}
-          modelo={arquivo.name}
-          aoCriar={(v) => {
-            definirTarefa(v);
-            avisar("Tarefa criada com a seleção atual.");
-          }}
-          destacar={(lista) => {
-            const alvo = grupo.find(({ item }) => item === lista[0]);
-            mirar(lista.length === 1 && alvo ? { ...alvo } : undefined);
-            acao.current(lista, true);
-          }}
-          limpar={() => aplicarGrupo([])}
-          remover={(e) => alternarPeca(e)}
-          orcar={(servico) => {
-            exibir(false);
-            orcar({ itens: grupo.map((p) => p.item), servico });
-          }}
-        />
+      {pronto && !livre && (
+        <>
+          <ComandosIfc
+            obra={obra}
+            arquivo={arquivo.name}
+            sha={sha}
+            gerir={podeOrcar}
+            conferindo={!!recorte}
+            recuperar={
+              !recorte && !grupo.length && anterior?.grupo.length
+                ? desfazerSelecao
+                : undefined
+            }
+            capturando={capturando}
+            restaurar={
+              mascara.ocultos.size || mascara.isolados ? restaurar : undefined
+            }
+            origem={mascara.origem ?? ""}
+            grupo={grupo}
+            painel={recolhido ? undefined : painel}
+            abrir={abrir}
+            vista={vistaAtiva}
+            ver={trocarVista}
+            alinhado={alinhado}
+            modo={modo}
+            navegar={(m) => nav.current?.definir(m)}
+            orientar={(v) => ambiente?.orientar(v)}
+            geral={() => {
+              comandos.current?.lembrar();
+              nav.current?.geral();
+            }}
+            anterior={() => comandos.current?.anterior()}
+            corte={corte}
+            recortar={(n) => {
+              recortar(n);
+              comandos.current?.corte(n);
+            }}
+            interacao={interacao}
+            interagir={mudarInteracao}
+            busca={busca}
+            buscar={buscar}
+            limpa={() => {
+              explicar(false);
+              ocultar(true);
+            }}
+            atalhos={() => explicar(!ajuda)}
+          />
+          {interacao === "area" && !recorte && (
+            <AreaIfc
+              concluir={(r) => {
+                interagir("varias");
+                if (r) comandos.current?.area(r);
+              }}
+            />
+          )}
+          {comPainel && (
+            <button
+              className="tamanho-painel"
+              aria-label={expandido ? "Reduzir painel" : "Expandir painel"}
+              onPointerDown={(e) => {
+                if (!e.isPrimary) return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                arrastePainel.current = e.clientY;
+              }}
+              onPointerCancel={() => {
+                arrastePainel.current = null;
+              }}
+              onPointerUp={(e) => {
+                if (!e.isPrimary || arrastePainel.current === null) return;
+                const delta = e.clientY - arrastePainel.current;
+                arrastePainel.current = null;
+                if (delta < -35) expandir(true);
+                else if (delta > 35) {
+                  if (expandido) expandir(false);
+                  else abrir();
+                } else expandir(!expandido);
+              }}
+              onClick={(e) => {
+                if (!e.detail) expandir(!expandido);
+              }}
+            >
+              <ChevronsUpDown />
+            </button>
+          )}
+          {!recorte && grupo.length > 0 && (
+            <BarraSelecao
+              grupo={grupo}
+              abrir={abrir}
+              isolada={isolada}
+              podeDesfazer={!!anterior}
+              desfazer={desfazerSelecao}
+              enquadrar={() => acao.current(selecionadas, true)}
+              isolar={() =>
+                isolada ? sairIsolamento() : isolarPecas(selecionadas)
+              }
+              ocultar={() => esconderPecas(selecionadas)}
+              limpar={() => aplicarGrupo([])}
+            />
+          )}
+          {painel === "lista" && (
+            <ListaSelecao
+              grupo={grupo}
+              fechar={() => abrir()}
+              focar={(v) => {
+                mirar({ ...v });
+                acao.current([v.item], true);
+              }}
+              remover={(v) => alternarPeca(v.item)}
+              voltarTarefa={!!tarefa}
+              planejar={
+                podeOrcar || tarefa ? () => abrir("tarefas") : undefined
+              }
+            />
+          )}
+          {painel === "modelos" && (
+            <aside className="consulta vidro trabalho">
+              <header>
+                <h2>Modelos</h2>
+                {botaoFechar}
+              </header>
+              <div className="rolagem">
+                <h3>{arquivo.name}</h3>
+                <small>Revisão · {sha.slice(0, 10)}</small>
+                {arquivos}
+                {relatorio && <RelatorioImportacao dados={relatorio} />}
+              </div>
+            </aside>
+          )}
+          {painel === "compatibilizar" && (
+            <aside className="consulta vidro trabalho">
+              <header>
+                <h2>Compatibilizar</h2>
+                {botaoFechar}
+              </header>
+              <div className="rolagem">{compatibilizar(sha)}</div>
+            </aside>
+          )}
+        </>
       )}
-      {pronto && planta && ambiente && (
-        <div hidden={livre || !!recorte}>
+      {pronto && (painel === "tarefas" || grupo.length > 0) && (
+        <div hidden={livre || painel !== "tarefas"}>
+          <SelecaoObra
+            plantas={plantas ?? []}
+            folha={folha}
+            grupo={grupo}
+            tarefa={tarefa}
+            equipe={equipe}
+            gerir={podeOrcar}
+            usuario={escopo.split(":")[0]}
+            obra={obra.id}
+            sha={sha}
+            modelo={arquivo.name}
+            aoCriar={(v) => {
+              definirTarefa(v);
+              avisar("Tarefa vinculada à seleção atual.");
+            }}
+            destacar={(lista) => acao.current(lista, true)}
+            fechar={() => abrir()}
+            selecionar={() => {
+              abrir();
+              mudarInteracao("varias");
+            }}
+            lista={() => abrir("lista")}
+          />
+        </div>
+      )}
+      {pronto && carregouPlanta && ambiente && (
+        <div hidden={!mostrarPlanta}>
           <PlantaIfc
+            bloqueados={bloqueados}
+            registrarMapa={registrarMapa}
+            multipla={interacao === "varias"}
+            multiplicar={(b) => mudarInteracao(b ? "varias" : "inspecionar")}
+            modoVista={mostrarPlanta ? vistaAtiva : "3d"}
+            alinhar={alinhar}
             selecao={{
               selecionadas: new Map(grupo.map((p) => [p.item, p.pdf])),
               alternarPeca,
@@ -850,24 +1380,23 @@ export default function Visualizador({
             itens={itens}
             escopo={escopo + ":" + sha}
             modelo={sha}
-            fechar={() => {
-              mostrarPlanta(false);
-              escolher();
-            }}
+            fechar={() => trocarVista("3d")}
           />
         </div>
       )}
       {pronto && podeOrcar && recorte && (
         <div hidden={livre || recolhido}>
           <PainelOrcamento
+            plantas={plantas??[]}
             obra={obra}
             escopo={escopo}
             tarefaCriada={tarefa}
             sha={sha}
             modelo={arquivo.name}
-            inicial={pedidoOrcamento}
+            inicial={orcamento}
+            inventario={itens}
             itens={recorte.itens ?? itens}
-            selecao={!!recorte.itens}
+            escopoPecas={nomesEscopo[recorte.escopo]}
             servico={recorte.servico}
             cobertura={cobertura}
             apontado={apontado}
@@ -879,18 +1408,13 @@ export default function Visualizador({
             localizar={(grupo) => {
               if (window.matchMedia("(max-width: 850px)").matches)
                 recolher(true);
-              acao.current(grupo, true, new Map(), false, undefined, true);
+              acao.current(grupo, true);
             }}
-            fechar={() => {
-              apontar(undefined);
-              orcar(null);
-              acao.current(
-                marcados?.length
-                  ? marcados
-                  : atual
-                    ? [atual]
-                    : grupo.map((p) => p.item),
-              );
+            fechar={() => abrir()}
+            rever={() => {
+              escolherConjunto(recorte.escopo);
+              definirRegra(recorte.servico);
+              abrir("quantidades");
             }}
           />
         </div>
@@ -900,14 +1424,56 @@ export default function Visualizador({
           <Calculator /> Retomar conferência
         </button>
       )}
-      <div hidden={livre || !painel || !!recorte}>
+      <div
+        hidden={
+          livre ||
+          !["consulta", "quantidades", "orcamento"].includes(painel ?? "") ||
+          !!recorte
+        }
+      >
         <Consulta
+          obra={podeOrcar ? obra.id : undefined}
+          visivel={
+            !livre &&
+            (painel === "consulta" ||
+              painel === "quantidades" ||
+              (painel === "orcamento" && !recorte))
+          }
+          quantificar={(servico) => {
+            definirRegra(servico);
+            escolherConjunto("filtro");
+            abrir("quantidades");
+          }}
           integrarSelecao={(lista) =>
             adicionar(lista.map((item) => ({ item })))
           }
-          orcar={
-            pronto && podeOrcar
-              ? (grupo, servico) => orcar({ itens: grupo, servico })
+          busca={busca}
+          buscar={buscar}
+          levantamento={
+            painel === "quantidades" || (painel === "orcamento" && !recorte)
+              ? {
+                  grupo,
+                  escopo: conjunto,
+                  escolher: escolherConjunto,
+                  regra,
+                  definir: definirRegra,
+                  explorar: () => abrir("consulta"),
+                  destino:
+                    painel === "orcamento" ? "Orçamento" : "Quantitativos",
+                  orcamento,
+                  escolherOrcamento,
+                  conferir: podeOrcar
+                    ? (lista, servico, escopo) => {
+                        abrir("orcamento");
+                        orcar({
+                          itens: escopo === "modelo" ? undefined : lista,
+                          servico,
+                          escopo,
+                        });
+                        mudarInteracao("inspecionar");
+                      }
+                    : undefined,
+                }
               : undefined
           }
           key={sha}
@@ -919,28 +1485,27 @@ export default function Visualizador({
           marcados={marcados}
           iniciar={iniciar}
           alternar={(e) => sessao.current?.alternar(e)}
-          origem={origem}
+          origem={mascara.origem ?? ""}
+          bloqueados={bloqueados}
+          ocultarPeca={(e) => esconderPecas([e])}
+          isolarPeca={(e) => isolarPecas([e])}
           extra={extra}
           legenda={legenda}
           percurso={percurso}
-          ilustrar={(grupo, o) =>
-            acao.current(grupo, false, new Map(), false, o)
-          }
+          ilustrar={(grupo, o, cores) => acao.current(grupo, false, cores, o)}
           cobertura={cobertura}
-          restringir={(grupo) =>
-            acao.current(grupo, true, new Map(), true, extra)
-          }
-          isolar={(o) => {
-            fonte.current = o;
-            filtrar(o);
-          }}
+          restringir={(grupo, cores) => isolarPecas(grupo, true, cores)}
+          isoladas={isoladas}
+          sairIsolamento={sairIsolamento}
+          usarGrupo={usarGrupo}
+          temSelecao={!!grupo.length}
+          isolar={(origem) => comandos.current?.alterarVista({ origem })}
           destacar={(itens, foco, cores) => {
             if (cores) coresAtuais.current = cores;
-            acao.current(itens, foco, cores, false, extra);
+            acao.current(itens, foco, cores, extra);
           }}
           fechar={() => {
-            exibir(false);
-            escolher();
+            abrir();
           }}
         />
       </div>
@@ -955,118 +1520,13 @@ export default function Visualizador({
         </button>
       ) : (
         <>
-          {pronto &&
-            !painel &&
-            !recorte &&
-            !planta &&
-            !grupo.length &&
-            relatorio && (
-              <details className="previa-importacao vidro">
-                <summary>
-                  Relatório IFC · {relatorio.avisos.length}{" "}
-                  {relatorio.avisos.length === 1 ? "aviso" : "avisos"}
-                </summary>
-                <RelatorioImportacao dados={relatorio} local />
-              </details>
-            )}
-          {pronto && !painel && !recorte && !planta && podeOrcar && (
-            <button
-              className="consultar vidro abrir-orcamento"
-              aria-label="Orçamento"
-              title="Orçamento e memorial de cálculo"
-              onClick={() => {
-                fonte.current = "";
-                filtrar("");
-                acao.current([]);
-                orcar({ servico: "elemento" });
-              }}
-            >
-              <Calculator />
-              <span>Orçamento</span>
-            </button>
-          )}
-          {!painel && !recorte && !planta && (
-            <button
-              className="consultar vidro"
-              onClick={() => exibir(true)}
-              aria-label="Quantitativos"
-            >
-              <ChartNoAxesCombined />
-              <span>{origem || "Quantitativos"}</span>
-            </button>
-          )}
-
-          {pronto && !painel && !recorte && !planta && (
-            <button
-              className="consultar vidro abrir-planta"
-              aria-label="Planta 2D"
-              onClick={() => {
-                nav.current?.definir("orbita");
-                escolher();
-                explicar(false);
-                mostrarPlanta(true);
-              }}
-            >
-              <Layers />
-              <span>Planta 2D</span>
-            </button>
-          )}
-          <div className="barra ferramentas vidro">
-            {(
-              [
-                ["orbita", "Órbita", Orbit],
-                ["voo", "Voo", Plane],
-                ["andar", "Caminhar", Footprints],
-              ] as const
-            ).map(([m, t, I]) => (
-              <button
-                key={m}
-                disabled={!pronto || (planta && m !== "orbita")}
-                title={t}
-                aria-label={t}
-                aria-pressed={modo === m}
-                onClick={() => {
-                  nav.current?.definir(m);
-                  explicar(false);
-                }}
-              >
-                <I />
-                <span>{t}</span>
-              </button>
-            ))}
-            <i />
-            <button
-              aria-label="Vista geral"
-              title="Vista geral"
-              onClick={() => {
-                nav.current?.geral();
-                escolher();
-              }}
-            >
-              <Scan />
-            </button>
-            <button
-              aria-label="Atalhos"
-              title="Atalhos"
-              aria-pressed={ajuda}
-              onClick={() => explicar(!ajuda)}
-            >
-              <HelpCircle />
-            </button>
-            <button
-              aria-label="Ocultar controles"
-              title="Ocultar controles"
-              onClick={() => {
-                explicar(false);
-                ocultar(true);
-              }}
-            >
-              <Maximize />
-            </button>
-          </div>
           {ajuda && (
             <div className="ajuda vidro">
               <h2>Navegar no modelo</h2>
+              <p>
+                <b>/</b> explorar elementos · <b>Esc</b> sair de tela limpa ou
+                seleção por área
+              </p>
               <p>
                 <b>W A S D</b> mover · <b>Shift</b> acelerar
               </p>
@@ -1091,6 +1551,6 @@ export default function Visualizador({
           {aviso}
         </div>
       )}
-    </>
+    </div>
   );
 }

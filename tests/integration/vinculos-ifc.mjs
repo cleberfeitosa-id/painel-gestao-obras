@@ -98,6 +98,19 @@ try {
       "utf8",
     ),
   );
+  const anterior = (
+    await db.query(
+      "select pg_get_functiondef('public.validar_ancora_ifc()'::regprocedure) as ddl",
+    )
+  ).rows[0].ddl;
+  const primeiroVinculo = await readFile(
+    new URL(
+      "../../supabase/migrations/20261218094500_primeiro_vinculo_ifc.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  await db.exec(primeiroVinculo);
   const a = {
     obra_id: id(1),
     orcamento_id: id(6),
@@ -184,6 +197,52 @@ try {
   );
   await usuario(5);
   await assert.rejects(criar(12, [a.guid]));
+  await usuario(3);
+  // Tarefa legada criada por outro perfil. Nao depende de status financeiro.
+  await db.query("update tarefas set criado_por=$2 where id=$1", [
+    id(7),
+    id(3),
+  ]);
+  const ancora = {
+    sha: a.sha,
+    modelo: a.modelo,
+    pecas: [{ guid: a.guid, pavimento: a.pavimento, ambiente: a.ambiente }],
+    execucao: "elemento",
+  };
+  const vincular = (valor, obra = id(1)) =>
+    db.query(
+      "update tarefas set ancora_ifc=$1,obra_id=$2 where id=$3 returning ancora_ifc",
+      [JSON.stringify(valor), obra, id(7)],
+    );
+  await usuario(5);
+  await assert.rejects(vincular(ancora));
+  await usuario(4);
+  await assert.rejects(vincular(ancora, id(2)));
+  await assert.rejects(
+    vincular({ ...ancora, pecas: [...ancora.pecas, ...ancora.pecas] }),
+  );
+  await assert.rejects(vincular({ ...ancora, execucao: "indevido" }));
+  await assert.rejects(
+    db.query("update tarefas set ancora_ifc=$1, criado_por=$2 where id=$3", [
+      JSON.stringify(ancora),
+      id(4),
+      id(7),
+    ]),
+  );
+  // Reverter somente a funcao, testar a restricao anterior e reinstalar no banco isolado.
+  await db.exec("reset role");
+  await db.exec(anterior);
+  await usuario(4);
+  await assert.rejects(vincular(ancora), /Origem IFC imutavel/);
+  await db.exec("reset role");
+  await db.exec(primeiroVinculo);
+  await usuario(4);
+  const primeira = await vincular({ ...ancora, vinculado_por: id(5) });
+  assert.equal(primeira.rows[0].ancora_ifc.vinculado_por, id(4));
+  await assert.rejects(vincular({ ...ancora, sha: "b".repeat(64) }));
+  await assert.rejects(
+    db.query("update tarefas set ancora_ifc=null where id=$1", [id(7)]),
+  );
   await usuario(3);
   await insert(a);
   const aprovar = (origens, destino = a.item_id) =>

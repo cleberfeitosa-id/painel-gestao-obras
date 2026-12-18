@@ -1,5 +1,16 @@
 "use client";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { extrairVerticesVetoriaisPdf } from "@/components/compatibilizacao/vetores-pdf";
+import { nivelDe } from "@/features/bim/vista-modelo";
+import { VistasModelo } from "@/features/bim/comandos-ifc";
+import { indiceVertices } from "@/features/bim/snap-planta";
+import {
+  useLayoutEffect,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -38,21 +49,31 @@ import {
 import type { Elemento } from "@/features/bim/quantitativos";
 import type { PontoPdf } from "@/lib/supabase/database.types";
 
-type Fonte = { hash: string; nome: string; doc: pdfjs.PDFDocumentProxy };
+import type { MapaPlanta } from "@/features/bim/tarefas-existentes";
+type Fonte = {
+  id?: string;
+  hash: string;
+  nome: string;
+  doc: pdfjs.PDFDocumentProxy;
+};
 type Pagina = {
   tela: HTMLCanvasElement;
   pagina: pdfjs.PDFPageProxy;
   vista: ReturnType<pdfjs.PDFPageProxy["getViewport"]>;
 };
 type Contexto = {
+  bloqueados: ReadonlySet<number>;
+  registrarMapa: (mapa?: MapaPlanta) => void;
+  modoVista: string;
+  alinhar: (ativo: boolean) => void;
+  multipla: boolean;
+  multiplicar: (b: boolean) => void;
   selecao: SelecaoPlanta;
   modelo: string;
   ambiente: CenaPlanta;
   itens: Elemento[];
   escopo: string;
 };
-const nivelDe = (e: Elemento) =>
-  e.nivel || (e.cota !== undefined ? e.local : "");
 const ponto = z.object({ x: z.number(), y: z.number() });
 const registro = z
   .array(z.object({ pdf: ponto, ifc: ponto.extend({ z: z.number() }) }))
@@ -106,7 +127,12 @@ export default function PlantaIfc({
         return;
       }
       paginar(1);
-      definir({ hash, nome: f instanceof File ? f.name : f.nome, doc });
+      definir({
+        id: f instanceof File ? undefined : f.id,
+        hash,
+        nome: f instanceof File ? f.name : f.nome,
+        doc,
+      });
     } catch {
       avisar("Confira o PDF e o acesso à planta. Use até 50 MiB e sem senha.");
     } finally {
@@ -114,14 +140,13 @@ export default function PlantaIfc({
     }
   }
   return (
-    <section
-      className="consulta vidro planta-ifc"
-      aria-label="Alinhamento da planta"
-    >
+    <section className="consulta vidro planta-ifc" aria-label="Planta 2D">
       <header>
         <Layers />
-        <h2>Planta 2D</h2>
-        <button onClick={ctx.ambiente.topo}>Vista superior</button>
+        <h2>{ctx.modoVista === "sobrepor" ? "Sobreposição" : "Planta 2D"}</h2>
+        {ctx.modoVista !== "planta" && (
+          <VistasModelo orientar={ctx.ambiente.orientar} />
+        )}
         <button aria-label="Fechar planta" onClick={fechar}>
           <X />
         </button>
@@ -195,6 +220,7 @@ export default function PlantaIfc({
 }
 
 function Folha({ n, fonte, ...ctx }: Contexto & { n: number; fonte: Fonte }) {
+  const registrarMapa = ctx.registrarMapa;
   const [folha, exibir] = useState<Pagina>();
   const [erro, falhar] = useState(false);
   const [nivel, escolher] = useState("");
@@ -227,6 +253,20 @@ function Folha({ n, fonte, ...ctx }: Contexto & { n: number; fonte: Fonte }) {
       tarefa?.cancel();
     };
   }, [fonte, n]);
+  useEffect(() => {
+    if (!folha || !fonte.id) return;
+    const v = folha.pagina.getViewport({ scale: 1 });
+    registrarMapa({
+      planta: fonte.id,
+      pagina: n,
+      hash: fonte.hash,
+      converter(x, y) {
+        const [u, t] = v.convertToViewportPoint(x, y);
+        return { x: u, y: v.height - t };
+      },
+    });
+    return () => registrarMapa();
+  }, [folha, fonte, n, registrarMapa]);
   if (!folha)
     return (
       <p role="status">
@@ -238,7 +278,11 @@ function Folha({ n, fonte, ...ctx }: Contexto & { n: number; fonte: Fonte }) {
     <>
       <label className="linha">
         Pavimento
-        <select value={nivel} onChange={(e) => escolher(e.target.value)}>
+        <select
+          aria-label="Pavimento"
+          value={nivel}
+          onChange={(e) => escolher(e.target.value)}
+        >
           <option value="">Plano livre · só visual</option>
           {niveis.map((n) => (
             <option key={n}>{n}</option>
@@ -273,6 +317,11 @@ function centimetros(m: number) {
 }
 
 function Registro({
+  modoVista,
+  bloqueados,
+  alinhar,
+  multipla,
+  multiplicar,
   ambiente,
   folha,
   nivel,
@@ -285,8 +334,23 @@ function Registro({
   const { tela, vista, pagina } = folha;
   const [pares, registrar] = useState<Controle[]>(() => restaurar(chave));
   const [pendente, marcar] = useState<PontoPdf>();
+  const [revisando, revisarPar] = useState<number>();
+  function cancelarCaptura() {
+    marcar(undefined);
+    revisarPar(undefined);
+    avisar("");
+  }
   const [confirmado, confirmar] = useState(false);
   const [zoom, ampliar] = useState(1);
+  const janela = useRef<HTMLDivElement>(null);
+  const ancora = useRef<{ x: number; y: number; u: number; v: number } | null>(
+    null,
+  );
+  const [snap, ativarSnap] = useState(true);
+  const [vertice, realcar] = useState<PontoPdf>();
+  const [vertices, guardar] = useState<PontoPdf[]>();
+  const maisProximo = useMemo(() => indiceVertices(vertices ?? []), [vertices]);
+  const base = useMemo(() => pagina.getViewport({ scale: 1 }), [pagina]);
   const [opacidade, dosar] = useState(55);
   const [visivel, mostrar] = useState(true);
   const [atraves, raioX] = useState(true);
@@ -300,22 +364,142 @@ function Registro({
       mapa.set(r.estado, (mapa.get(r.estado) ?? 0) + 1);
     return [...mapa.entries()].sort((a, b) => a[1] - b[1]);
   }, [pareceres]);
-  const [multipla, multiplicar] = useState(false);
+  const noModelo = modoVista === "lado" || modoVista === "sobrepor";
+  const importavel =
+    pagina.rotate === 0 && pagina.view.join() === "0,0,2384,1684";
+  const podePropor = useMemo(() => {
+    if (!importavel || !nivel) return false;
+    // O ensaio automatico exige ao menos 12 pares de luminarias distintas.
+    let luminarias = 0;
+    for (const e of itens) {
+      if (
+        e.id !== undefined &&
+        !e.colide &&
+        nivelDe(e) === nivel &&
+        familiaEletrica(e) === "Iluminação" &&
+        ++luminarias >= 12
+      )
+        return true;
+    }
+    return false;
+  }, [importavel, nivel, itens]);
+  const idsFiltrados = useMemo(
+    () =>
+      filtro
+        ? new Set(
+            pareceres.flatMap((p) =>
+              p.estado === filtro && p.item?.id !== undefined
+                ? [p.item.id]
+                : [],
+            ),
+          )
+        : undefined,
+    [filtro, pareceres],
+  );
+  useLayoutEffect(() => {
+    if (!noModelo) return;
+    ambiente.filtrarPlanta(nivel, idsFiltrados);
+  }, [ambiente, nivel, idsFiltrados, noModelo]);
+  // Nao zerar o pavimento nem girar a camera quando so muda o filtro de simbolos.
+  useLayoutEffect(() => {
+    if (noModelo) return () => ambiente.filtrarPlanta("");
+  }, [ambiente, noModelo]);
+  const [ajustando, ajustar] = useState(false);
   const [indice, focar] = useState(-1);
   const [lendo, ler] = useState(false);
   const quadro = useRef<HTMLDivElement>(null);
   const camada = useRef<ReturnType<typeof projetarPagina> | null>(null);
   const [proposta, propor] = useState<ReturnType<typeof proporRegistro>>();
-  const ajuste = useMemo(() => {
-    if (proposta) return proposta.resultado;
-    if (pares.length < 2) return;
+  const { ajuste, erroAjuste } = useMemo(() => {
+    if (proposta) return { ajuste: proposta.resultado };
+    if (pares.length < 2) return {};
     try {
-      return conferirAlinhamento(pares);
-    } catch {
-      return null;
+      return { ajuste: conferirAlinhamento(pares) };
+    } catch (erro) {
+      return {
+        erroAjuste:
+          erro instanceof Error ? erro.message : "Revise as referências.",
+      };
     }
   }, [pares, proposta]);
+  const capturando = !!pendente || revisando !== undefined;
+  const podeConfirmar = !!ajuste?.valido && !capturando && !lendo;
   const ativo = confirmado && !!ajuste?.valido && !!nivel;
+  const editando = ajustando && modoVista === "lado";
+  useEffect(() => {
+    if (!editando || !snap || vertices) return;
+    let vigente = true;
+    void extrairVerticesVetoriaisPdf(pagina)
+      .then((v) => {
+        if (vigente) guardar(v);
+      })
+      .catch(() => {
+        if (vigente) guardar([]);
+      });
+    return () => {
+      vigente = false;
+    };
+  }, [editando, pagina, snap, vertices]);
+  function pontoPagina(e: React.MouseEvent<HTMLDivElement>, soVertice = false) {
+    const r = e.currentTarget.getBoundingClientRect();
+    const alvo = {
+      x: ((e.clientX - r.left) / r.width) * base.width,
+      y: ((r.bottom - e.clientY) / r.height) * base.height,
+    };
+    const v =
+      snap && !e.altKey
+        ? maisProximo(alvo, (10 * base.width) / r.width)
+        : undefined;
+    if (soVertice && !v) return;
+    const p = v ?? alvo;
+    const [x, y] = base.convertToPdfPoint(p.x, base.height - p.y);
+    return { x, y };
+  }
+  function aproximar(fator: number, x?: number, y?: number) {
+    const el = janela.current,
+      folha = quadro.current?.parentElement;
+    if (!el || !folha) return;
+    const r = el.getBoundingClientRect(),
+      p = folha.getBoundingClientRect();
+    x ??= r.left + el.clientWidth / 2;
+    y ??= r.top + el.clientHeight / 2;
+    ancora.current = {
+      x,
+      y,
+      u: (x - p.left) / p.width,
+      v: (y - p.top) / p.height,
+    };
+    ampliar((z) => Math.max(1, Math.min(32, z * fator)));
+    realcar(undefined);
+  }
+  useLayoutEffect(() => {
+    const el = janela.current,
+      p = quadro.current?.parentElement?.getBoundingClientRect(),
+      a = ancora.current;
+    if (!el || !a || !p) return;
+    el.scrollLeft += p.left + p.width * a.u - a.x;
+    el.scrollTop += p.top + p.height * a.v - a.y;
+    ancora.current = null;
+  }, [zoom]);
+  useEffect(() => {
+    const el = janela.current!;
+    const rodar = (e: WheelEvent) => {
+      e.preventDefault();
+      const delta = e.deltaY * (e.deltaMode === 0 ? 1 : 16);
+      aproximar(
+        Math.exp(-Math.max(-150, Math.min(150, delta)) * 0.0025),
+        e.clientX,
+        e.clientY,
+      );
+    };
+    el.addEventListener("wheel", rodar, { passive: false });
+    return () => el.removeEventListener("wheel", rodar);
+  }, []);
+
+  useEffect(() => {
+    alinhar(ativo);
+    return () => alinhar(false);
+  }, [ativo, alinhar]);
   const [projecao, projetar] = useState<{ item: Elemento; pdf: OrigemPdf }>();
   const mirado = selecao.verPeca;
   useEffect(() => {
@@ -335,6 +519,10 @@ function Registro({
   }, [mirado, pareceres, ativo, hash, pagina]);
   function alternarSimbolo(i: number) {
     const r = pareceres[i];
+    if (r?.item?.id !== undefined && bloqueados.has(r.item.id)) {
+      avisar("Peça oculta. Restaure a visibilidade antes de selecioná-la.");
+      return;
+    }
     if (!r?.item || r.estado !== "Conferir") {
       avisar(
         "Só pares individuais entram pelo PDF. Confira conjuntos diretamente no IFC.",
@@ -392,19 +580,23 @@ function Registro({
     };
   }, [ajuste, ambiente, tela, vista, proposta]);
   useEffect(() => {
-    camada.current?.configurar(visivel, opacidade, atraves);
-  }, [ajuste, opacidade, visivel, atraves]);
+    camada.current?.configurar(
+      visivel && modoVista === "sobrepor" && ativo,
+      opacidade,
+      atraves,
+    );
+  }, [ajuste, opacidade, visivel, atraves, modoVista, ativo, proposta]);
   useEffect(() => {
-    const pontos = pares.map((p) => p.ifc);
+    if (modoVista === "3d") return;
+    const pontos = editando ? pares.map((p) => p.ifc) : [];
     if (simbolos[indice] && ajuste)
       pontos.push(
         transformar(ajuste.pdfParaIfc, { ...simbolos[indice].ancora, z: 0 }),
       );
     return marcarNaCena(ambiente.cena, pontos);
-  }, [ambiente, pares, indice, simbolos, ajuste]);
+  }, [ambiente, pares, indice, simbolos, ajuste, modoVista, editando]);
   const aoClicar = useEffectEvent((item: Elemento, p: PontoPdf) => {
     projetar(undefined);
-    filtrar("");
     focar(-1);
     avisar("");
     if (!ajuste || nivelDe(item) !== nivel) {
@@ -439,31 +631,49 @@ function Registro({
     else ambiente.selecionar(item);
   });
   useEffect(() => {
-    return ambiente.capturar((p, item) => {
-      if (!p) {
-        avisar("Clique sobre uma superfície do modelo.");
-        return;
-      }
-      if (pendente) {
-        if (nivel && (!item || nivelDe(item) !== nivel)) {
-          avisar("Escolha uma peça do pavimento selecionado.");
+    if (!noModelo || (!(editando && pendente) && !ativo)) return;
+    return ambiente.capturar(
+      (p, item) => {
+        if (!p) {
+          avisar(
+            "Ponto não encontrado. Clique na superfície visível ou aproxime o cursor de um vértice do IFC.",
+          );
           return;
         }
-        registrar([
-          ...pares,
-          {
+        if (pendente && editando) {
+          if (nivel && (!item || nivelDe(item) !== nivel)) {
+            avisar("Escolha uma peça do pavimento selecionado.");
+            return;
+          }
+          const par = {
             pdf: pendente,
             ifc: { x: p.x, y: -p.z, z: pares[0]?.ifc.z ?? p.y },
-          },
-        ]);
-        marcar(undefined);
-        avisar("");
-        mostrar(true);
-      } else if (ativo && item) {
-        aoClicar(item, { x: p.x, y: -p.z });
-      } else avisar("Marque primeiro um ponto no PDF.");
-    });
-  }, [ambiente, pendente, pares, pareceres, ativo, nivel]);
+          };
+          registrar(
+            revisando === undefined
+              ? [...pares, par]
+              : pares.map((anterior, i) => (i === revisando ? par : anterior)),
+          );
+          cancelarCaptura();
+          mostrar(true);
+        } else if (ativo && item) {
+          aoClicar(item, { x: p.x, y: -p.z });
+        } else avisar("Marque primeiro um ponto no PDF.");
+      },
+      !!pendente && editando,
+      snap,
+    );
+  }, [
+    ambiente,
+    pendente,
+    revisando,
+    pares,
+    ativo,
+    nivel,
+    noModelo,
+    editando,
+    snap,
+  ]);
 
   async function importar(f: File, automatico = false) {
     if ((!automatico && (!ativo || !ajuste)) || lendo) return;
@@ -495,7 +705,7 @@ function Registro({
         );
         propor(previa);
         mostrar(true);
-        ambiente.topo();
+        ambiente.orientar("Superior");
         return;
       }
       if (!ajuste) return;
@@ -526,7 +736,7 @@ function Registro({
   }
   function desfazer() {
     if (proposta && !confirmado) propor(undefined);
-    else if (pendente) marcar(undefined);
+    else if (capturando) cancelarCaptura();
     else if (confirmado) {
       confirmar(false);
       projetar(undefined);
@@ -547,8 +757,13 @@ function Registro({
     };
   }
   function ver(i: number) {
+    const item = pareceres[i]?.item;
+    if (item?.id !== undefined && bloqueados.has(item.id)) {
+      avisar("Peça fora da vista. Confira os filtros e a visibilidade.");
+      return;
+    }
     focar(i);
-    ambiente.selecionar(pareceres[i]?.item);
+    ambiente.selecionar(item);
     avisar("");
   }
   useEffect(() => {
@@ -560,28 +775,40 @@ function Registro({
     <>
       <div className="linha">
         <b>
-          {confirmado
+          {ativo
             ? "Alinhamento conferido"
-            : proposta
-              ? "Prévia pelas luminárias"
-              : pendente
-                ? "Agora clique no IFC"
-                : pares.length === 3
-                  ? "Marque o ponto de controle"
-                  : "Marque no PDF e no IFC"}
+            : !editando
+              ? modoVista === "planta"
+                ? "Leitura da planta"
+                : "Comparação visual · sem alinhamento"
+              : confirmado
+                ? "Prévia em plano livre"
+                : proposta
+                  ? "Prévia pelas luminárias"
+                  : revisando !== undefined
+                    ? `Par ${revisando + 1} · clique no ${pendente ? "IFC" : "PDF"}`
+                    : pendente
+                      ? "Agora clique no IFC"
+                      : ajuste?.valido
+                        ? "Pronto para confirmar"
+                        : pares.length >= 4
+                          ? "Revise o alinhamento"
+                          : pares.length === 3
+                            ? "Marque o ponto de controle"
+                            : "Marque no PDF e no IFC"}
         </b>
         <button
           aria-label="Reduzir PDF"
           disabled={zoom === 1}
-          onClick={() => ampliar(zoom / 2)}
+          onClick={() => aproximar(0.5)}
         >
           <Minus />
         </button>
-        {zoom}×
+        {zoom.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}×
         <button
           aria-label="Ampliar PDF"
           disabled={zoom === 32}
-          onClick={() => ampliar(zoom * 2)}
+          onClick={() => aproximar(2)}
         >
           <Plus />
         </button>
@@ -614,35 +841,80 @@ function Registro({
           )}
           {projecao ? (
             <small>Ponto do IFC projetado · #{projecao.item.exp}</small>
-          ) : !simbolos.length ? (
+          ) : modoVista === "planta" ? null : !simbolos.length ? (
             <small>Clique em uma peça no IFC</small>
           ) : (
             multipla && <small>Clique no PDF ou IFC</small>
           )}
         </div>
       )}
-      <div className="janela-pdf">
+      {editando && !confirmado && (
+        <div className="linha">
+          <button aria-pressed={snap} onClick={() => ativarSnap(!snap)}>
+            Snap PDF e IFC · {snap ? "ativo" : "livre"}
+          </button>
+          <small>
+            {!snap
+              ? "Ponto livre"
+              : pendente
+                ? "IFC · vértices e arestas · Alt para ignorar"
+                : !vertices
+                  ? "Lendo vértices…"
+                  : vertices.length
+                    ? "Vértices · Alt para ignorar"
+                    : "PDF sem vetores · ponto livre"}
+          </small>
+        </div>
+      )}
+      {pendente && editando && aviso && (
+        <p className="alerta" role="status">
+          {aviso}
+        </p>
+      )}
+      <div
+        ref={janela}
+        hidden={modoVista === "sobrepor"}
+        className="janela-pdf"
+      >
         <div
           className="pagina-pdf"
+          onMouseMove={(e) => {
+            if (editando && snap && !confirmado) realcar(pontoPagina(e, true));
+          }}
+          onMouseLeave={() => realcar(undefined)}
           style={{ width: zoom * 100 + "%" }}
           onClick={(e) => {
-            if (confirmado || proposta || lendo || pares.length >= 24) return;
-            const r = e.currentTarget.getBoundingClientRect();
-            const [x, y] = vista.convertToPdfPoint(
-              ((e.clientX - r.left) / r.width) * vista.width,
-              ((e.clientY - r.top) / r.height) * vista.height,
-            );
-            marcar({ x, y });
+            if (
+              !editando ||
+              confirmado ||
+              proposta ||
+              lendo ||
+              (pares.length >= 24 && revisando === undefined)
+            )
+              return;
+            marcar(pontoPagina(e));
+            realcar(undefined);
             avisar("");
           }}
         >
           <div ref={quadro} />
-          {pares.map(({ pdf }, i) => (
-            <i key={i} style={posicao(pdf)}>
-              {i + 1}
-            </i>
-          ))}
-          {pendente && <i style={posicao(pendente)}>+</i>}
+          {vertice && editando && snap && !confirmado && (
+            <i
+              style={{
+                ...posicao(vertice),
+                background: "transparent",
+                border: "2px solid #049788",
+                boxShadow: "0 0 0 1px white",
+              }}
+            />
+          )}
+          {editando &&
+            pares.map(({ pdf }, i) => (
+              <i key={i} data-revisando={i === revisando} style={posicao(pdf)}>
+                {i + 1}
+              </i>
+            ))}
+          {editando && pendente && <i style={posicao(pendente)}>+</i>}
           {ativo && projecao && (
             <i className="escolhido projecao-ifc" style={posicao(projecao.pdf)}>
               +
@@ -664,6 +936,10 @@ function Registro({
             (s, i) =>
               (!filtro || pareceres[i].estado === filtro) && (
                 <button
+                  disabled={
+                    pareceres[i].item?.id !== undefined &&
+                    bloqueados.has(pareceres[i].item!.id!)
+                  }
                   data-estado={pareceres[i].estado}
                   aria-pressed={
                     !!pareceres[i].item &&
@@ -686,167 +962,280 @@ function Registro({
           )}
         </div>
       </div>
-      <div className="linha">
-        <small>
-          {proposta
-            ? proposta.pares.length -
-              proposta.resultado.nControle +
-              " luminárias · " +
-              proposta.resultado.nControle +
-              " controles"
-            : pares.length + " pares · cota pelo primeiro clique IFC"}
-        </small>
-        <button
-          disabled={lendo || (!proposta && !pares.length && !pendente)}
-          onClick={desfazer}
-        >
-          <Undo2 />
-          {confirmado ? "Revisar" : "Desfazer"}
-        </button>
-      </div>
-      {!!nivel && !proposta && !pares.length && !pendente && (
-        <label className="arquivo primario">
-          {lendo ? "Calculando…" : "Sugerir por luminárias · HVU-4"}
-          <input
-            type="file"
-            accept=".json"
-            disabled={lendo}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (f) void importar(f, true);
-            }}
-          />
-        </label>
+      {modoVista === "planta" && (
+        <p>Para ajustar o alinhamento, use Lado a lado.</p>
       )}
-      {!confirmado && !proposta && (
-        <p>
-          Use três pontos afastados e fora de linha. O quarto par confere o
-          ajuste. Ao acrescentar pares, só o último fica fora do cálculo.
-        </p>
-      )}
-      {pares.length > 0 && !confirmado && !pendente && (
-        <button
-          onClick={() => {
-            try {
-              localStorage.removeItem(chave);
-            } catch {
-              avisar("Não foi possível remover o ajuste guardado.");
-              return;
-            }
-            registrar([]);
-            avisar("Ajuste local removido.");
+      {modoVista === "lado" && (
+        <details
+          open={ajustando}
+          onToggle={(e) => {
+            ajustar(e.currentTarget.open);
+            if (!e.currentTarget.open) cancelarCaptura();
           }}
         >
-          Limpar referências deste plano
-        </button>
-      )}
-      {ajuste === null && (
-        <p role="alert">
-          Referências inválidas ou repetidas. Desfaça o último par.
-        </p>
-      )}
-      {ajuste && (
-        <>
+          <summary>Ajustar alinhamento</summary>
           <div className="linha">
-            <button aria-pressed={visivel} onClick={() => mostrar(!visivel)}>
-              Camada
-            </button>
-            <input
-              type="range"
-              aria-label="Opacidade da planta"
-              value={opacidade}
-              min="5"
-              max="100"
-              onChange={(e) => dosar(Number(e.target.value))}
-            />
-            {opacidade}%
-            <button aria-pressed={atraves} onClick={() => raioX(!atraves)}>
-              Raio X
-            </button>
-          </div>
-          <div className="diagnostico" data-valido={ajuste.valido}>
-            <b>
-              {ajuste.valido ? "Dentro da tolerância" : "Prévia"} ·{" "}
-              {ajuste.controle === undefined
-                ? "sem controle"
-                : "controle " + centimetros(ajuste.controle)}
-            </b>
-            <p>
-              RMS {centimetros(ajuste.rms)} · máximo{" "}
-              {centimetros(ajuste.maximo)}
-            </p>
-            <details>
-              <summary>Resíduos e critérios</summary>
-              <p>Pico dos controles · {centimetros(ajuste.picoControle)}</p>
-              {ajuste.erros.map((e, i) => (
-                <p key={i}>
-                  Par {i + 1} · {centimetros(e)}
-                </p>
-              ))}
-              <p>
-                Distância ≥ 2 m e afastamento da linha &gt; 30 cm. RMS e
-                controle até 4 cm, máximo do ajuste até 8 cm.
-              </p>
-            </details>
-          </div>
-          {!confirmado && (
+            <small>
+              {proposta
+                ? proposta.pares.length -
+                  proposta.resultado.nControle +
+                  " luminárias · " +
+                  proposta.resultado.nControle +
+                  " controles"
+                : (pares.length === 1 ? "1 par" : pares.length + " pares") +
+                  " · cota pelo primeiro clique IFC"}
+            </small>
             <button
-              className="primario"
-              disabled={!ajuste.valido || !!pendente}
+              disabled={lendo || (!proposta && !pares.length && !pendente)}
+              onClick={desfazer}
+            >
+              <Undo2 />
+              {confirmado
+                ? "Revisar"
+                : capturando
+                  ? "Cancelar marcação"
+                  : "Desfazer"}
+            </button>
+          </div>
+          {podePropor && !proposta && !pares.length && !pendente && (
+            <details>
+              <summary>Avançado · importar referências do HVU-4</summary>
+              <p>
+                Somente para o ensaio HVU-4. O arquivo vinculos.json propõe
+                pares de luminárias desta prancha e revisão. Para alinhar
+                manualmente, não é preciso importar nada.
+              </p>
+              <label className="arquivo primario">
+                {lendo ? "Calculando…" : "Importar vinculos.json"}
+                <input
+                  type="file"
+                  accept=".json"
+                  disabled={lendo}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) void importar(f, true);
+                  }}
+                />
+              </label>
+            </details>
+          )}
+          {!confirmado && !proposta && pares.length < 4 && (
+            <p>
+              Use três pares afastados e fora de linha. O quarto confere o
+              ajuste sem participar dele.
+            </p>
+          )}
+          <div
+            className="diagnostico"
+            data-valido={confirmado || podeConfirmar}
+            role="status"
+            id="diagnostico-alinhamento"
+          >
+            {capturando ? (
+              <p>
+                {revisando !== undefined
+                  ? `Corrigindo o par ${revisando + 1}. `
+                  : ""}
+                Clique no{" "}
+                {pendente ? "IFC para concluir o par" : "PDF e depois no IFC"}{" "}
+                ou cancele a marcação.
+              </p>
+            ) : erroAjuste ? (
+              <p>{erroAjuste}</p>
+            ) : ajuste ? (
+              <>
+                <b>
+                  {ajuste.valido
+                    ? "Dentro da tolerância"
+                    : "Ainda não é possível confirmar"}
+                </b>
+                {ajuste.bloqueios.map((texto) => (
+                  <p key={texto}>{texto}</p>
+                ))}
+                <p>
+                  Erro do ajuste (RMS) {centimetros(ajuste.rms)} · máximo{" "}
+                  {centimetros(ajuste.maximo)}
+                  {ajuste.controle !== undefined &&
+                    ` · controle ${centimetros(ajuste.controle)}`}
+                </p>
+              </>
+            ) : (
+              <p>Faltam {4 - pares.length} pares para conferir.</p>
+            )}
+          </div>
+          {ajuste && (
+            <>
+              {!confirmado && (
+                <button
+                  className="primario"
+                  aria-describedby="diagnostico-alinhamento"
+                  disabled={!podeConfirmar}
+                  onClick={() => {
+                    confirmar(true);
+                    if (proposta) {
+                      detectar(proposta.simbolos);
+                      avaliar(
+                        compararSimbolos(
+                          proposta.simbolos,
+                          proposta.objetos,
+                          proposta.resultado.pdfParaIfc,
+                        ),
+                      );
+                      avisar(
+                        "Prévia aceita nesta sessão. Para repetir, abra o mesmo lote.",
+                      );
+                      return;
+                    }
+                    avisar("Referências guardadas neste navegador.");
+                    try {
+                      localStorage.setItem(chave, JSON.stringify(pares));
+                    } catch {
+                      avisar("Ajuste disponível só nesta sessão.");
+                    }
+                  }}
+                >
+                  {proposta
+                    ? "Confirmar alinhamento desta sessão"
+                    : "Confirmar e guardar alinhamento local"}
+                </button>
+              )}
+              {confirmado && !nivel && (
+                <p>
+                  O plano livre permite apenas a prévia. Escolha um pavimento
+                  antes de alinhar para conferir símbolos.
+                </p>
+              )}
+            </>
+          )}
+          {!!(proposta || pares.length) && (
+            <details
+              className="pares-ifc"
+              open={!podeConfirmar && !confirmado && pares.length >= 4}
+            >
+              <summary>
+                {confirmado || proposta
+                  ? "Conferir pares"
+                  : "Conferir e corrigir pares"}
+              </summary>
+              <p>
+                O último par manual é o controle. Limites: RMS e controle até 4
+                cm, máximo do ajuste até 8 cm.
+              </p>
+              {proposta && (
+                <p>
+                  Pico dos controles:{" "}
+                  {centimetros(proposta.resultado.picoControle)}
+                </p>
+              )}
+              {(proposta?.pares ?? pares).map((par, i, lista) => (
+                <div key={i} className="par-ifc">
+                  <span>
+                    <b>
+                      {i + 1} ·{" "}
+                      {i >=
+                      lista.length -
+                        (ajuste?.nControle ?? (lista.length >= 4 ? 1 : 0))
+                        ? "Controle"
+                        : "Ajuste"}
+                    </b>{" "}
+                    {ajuste ? centimetros(ajuste.erros[i]) : ""}
+                  </span>
+                  {!confirmado && !proposta && (
+                    <>
+                      <button
+                        disabled={capturando}
+                        aria-label={`Remarcar par ${i + 1}`}
+                        onClick={() => {
+                          revisarPar(i);
+                          avisar("");
+                          janela.current?.scrollIntoView({ block: "nearest" });
+                        }}
+                      >
+                        Refazer par
+                      </button>
+                      <button
+                        disabled={capturando}
+                        aria-label={`Corrigir só IFC do par ${i + 1}`}
+                        onClick={() => {
+                          revisarPar(i);
+                          marcar(par.pdf);
+                          avisar("");
+                        }}
+                      >
+                        Só IFC
+                      </button>
+                    </>
+                  )}
+                </div>
+              ))}
+            </details>
+          )}
+          {pares.length > 0 && !confirmado && !capturando && (
+            <button
               onClick={() => {
-                confirmar(true);
-                if (proposta) {
-                  detectar(proposta.simbolos);
-                  avaliar(
-                    compararSimbolos(
-                      proposta.simbolos,
-                      proposta.objetos,
-                      proposta.resultado.pdfParaIfc,
-                    ),
-                  );
-                  avisar(
-                    "Prévia aceita nesta sessão. Para repetir, abra o mesmo lote.",
-                  );
+                try {
+                  localStorage.removeItem(chave);
+                } catch {
+                  avisar("Não foi possível remover o ajuste guardado.");
                   return;
                 }
-                avisar("Referências guardadas neste navegador.");
-                try {
-                  localStorage.setItem(chave, JSON.stringify(pares));
-                } catch {
-                  avisar("Ajuste disponível só nesta sessão.");
-                }
+                registrar([]);
+                avisar("Ajuste local removido.");
               }}
             >
-              {proposta
-                ? "Confirmar alinhamento desta sessão"
-                : "Confirmar e guardar alinhamento local"}
+              Limpar referências deste plano
             </button>
           )}
-          {confirmado && !nivel && (
-            <p>
-              O plano livre permite apenas a prévia. Escolha um pavimento antes
-              de alinhar para conferir símbolos.
-            </p>
-          )}
-        </>
+        </details>
       )}
-      {ativo && (
-        <>
+      {modoVista === "sobrepor" && ativo && (
+        <div className="linha">
+          <button aria-pressed={visivel} onClick={() => mostrar(!visivel)}>
+            Camada
+          </button>
+          <input
+            type="range"
+            aria-label="Opacidade da planta"
+            value={opacidade}
+            min="5"
+            max="100"
+            onChange={(e) => dosar(Number(e.target.value))}
+          />
+          {opacidade}%
+          <button aria-pressed={atraves} onClick={() => raioX(!atraves)}>
+            Raio X
+          </button>
+        </div>
+      )}
+      {ativo && importavel && (
+        <details>
+          <summary>
+            Revisar divergências ·{" "}
+            {pareceres.length
+              ? pareceres.filter((r) => r.estado !== "Conferir").length
+              : "ler símbolos"}
+          </summary>
           {!proposta && (
-            <label className="arquivo primario">
-              {lendo ? "Conferindo…" : "Ler símbolos · HVU-4"}
-              <input
-                type="file"
-                accept=".json"
-                disabled={lendo}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  if (f) void importar(f);
-                }}
-              />
-            </label>
+            <>
+              <p>
+                Ensaio HVU-4: base-local.json contém os símbolos detectados para
+                comparar com as peças desta revisão.
+              </p>
+              <label className="arquivo primario">
+                {lendo ? "Conferindo…" : "Importar base-local.json"}
+                <input
+                  type="file"
+                  accept=".json"
+                  disabled={lendo}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) void importar(f);
+                  }}
+                />
+              </label>
+            </>
           )}
           {simbolos.length > 0 && (
             <>
@@ -864,11 +1253,9 @@ function Registro({
                     onClick={() => {
                       const proximo = filtro === estado ? "" : estado;
                       filtrar(proximo);
-                      ver(
-                        proximo
-                          ? pareceres.findIndex((r) => r.estado === proximo)
-                          : -1,
-                      );
+                      projetar(undefined);
+                      focar(-1);
+                      avisar("");
                     }}
                   >
                     {estado} · {total}
@@ -884,7 +1271,14 @@ function Registro({
                 {simbolos.map(
                   (s, i) =>
                     (!filtro || pareceres[i].estado === filtro) && (
-                      <option key={i} value={i}>
+                      <option
+                        key={i}
+                        value={i}
+                        disabled={
+                          pareceres[i].item?.id !== undefined &&
+                          bloqueados.has(pareceres[i].item!.id!)
+                        }
+                      >
                         {i + 1} · {s.familia} · {pareceres[i].estado}
                       </option>
                     ),
@@ -910,9 +1304,9 @@ function Registro({
               </small>
             </>
           )}
-        </>
+        </details>
       )}
-      {aviso && <p role="status">{aviso}</p>}
+      {aviso && !(pendente && editando) && <p role="status">{aviso}</p>}
     </>
   );
 }

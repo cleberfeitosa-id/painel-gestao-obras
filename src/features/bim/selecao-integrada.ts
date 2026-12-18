@@ -15,6 +15,7 @@ export type Escolhida = { item: Elemento; pdf?: OrigemPdf };
 export const ancoraIfc = z
   .object({
     sha: z.string().regex(/^[0-9a-f]{64}$/),
+    execucao: z.literal("elemento").optional(),
     modelo: z.string().trim().min(1).max(255),
     pecas: z
       .array(
@@ -39,6 +40,8 @@ export const pedidoTarefaIfc = z.object({
   prioridade: z.enum(["baixa", "media", "alta", "urgente"]),
   prazo: z.iso.date().nullable(),
   responsavel: z.uuid().nullable(),
+  supervisor: z.uuid().nullable().default(null),
+  exigeFoto: z.boolean().default(false),
   ancora: ancoraIfc,
 });
 export function montarAncora(sha: string, modelo: string, pecas: Escolhida[]) {
@@ -101,7 +104,17 @@ export function recuperarSelecao(
   );
 }
 
-export type Retomada = { id: string; titulo: string; ancora: AncoraIfc };
+export type Retomada = {
+  campo?: {
+    responsavel: boolean;
+    exigeFoto: boolean;
+    foto: boolean;
+    concluida: boolean;
+  };
+  id: string;
+  titulo: string;
+  ancora: AncoraIfc;
+};
 export type EquipeIfc = { id: string; nome: string }[];
 export type SelecaoPlanta = {
   selecionadas: Map<Elemento, OrigemPdf | undefined>;

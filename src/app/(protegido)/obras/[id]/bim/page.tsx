@@ -63,13 +63,22 @@ export default async function ModeloIfc({
     tarefa.success
       ? supabase
           .from("tarefas")
-          .select("id,titulo,ancora_ifc")
+          .select("id,titulo,ancora_ifc,exige_foto,status,responsavel_id")
           .eq("obra_id", id)
           .eq("id", tarefa.data)
           .maybeSingle()
       : null,
   ]);
   const ancora = ancoraIfc.safeParse(origem?.data?.ancora_ifc);
+  const foto =
+    origem?.data?.exige_foto && origem.data.responsavel_id === user.id
+      ? await supabase
+          .from("tarefa_anexos")
+          .select("id")
+          .eq("tarefa_id", origem.data.id)
+          .eq("tipo", "imagem")
+          .limit(1)
+      : null;
   const revisoes =
     lista?.map((r) => {
       const { storage_path, ...dto } = r;
@@ -78,7 +87,7 @@ export default async function ModeloIfc({
     }) ?? [];
   return (
     <ConsultaLocal
-      key={user.id + ":" + obra.id}
+      key={user.id + ":" + obra.id + ":" + (origem?.data?.id ?? "")}
       podeGerir={podeGerir}
       equipe={equipe?.data ?? []}
       retomar={
@@ -87,6 +96,12 @@ export default async function ModeloIfc({
               id: origem.data.id,
               titulo: origem.data.titulo,
               ancora: ancora.data,
+              campo: {
+                responsavel: origem.data.responsavel_id === user.id,
+                exigeFoto: origem.data.exige_foto,
+                foto: !!foto?.data?.length,
+                concluida: origem.data.status === "concluido",
+              },
             }
           : undefined
       }

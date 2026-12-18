@@ -71,12 +71,15 @@ export function conferirExecucao(
 }
 export function previsto(e: Elemento, s: Servico) {
   if (s === "elemento") return 1;
-  if (s === "caixa42") return e.caixas.reduce((a, c) => a + Number(c.valor), 0);
+  if (s === "caixa42")
+    return e.caixas.length
+      ? e.caixas.reduce((a, c) => a + Number(c.valor), 0)
+      : undefined;
   if (s !== "reboco") {
     const campos = e.campos.filter((c) => chaveCampo(c) === s);
     return campos.length === 1 ? Number(campos[0].valor) : undefined;
   }
-  return e.area === undefined ? undefined : e.faces * e.area;
+  return !e.faces || e.area === undefined ? undefined : e.faces * e.area;
 }
 export function resumo(
   itens: Elemento[],
@@ -102,22 +105,34 @@ export function resumo(
   return { total, medidos, executado, informados };
 }
 
+export type EstatisticaCampo = {
+  campo: Campo;
+  total: number;
+  medidos: number;
+  repetidos: number;
+  minimo?: number;
+  maximo?: number;
+};
+
 export function somasDaSelecao(itens: Elemento[]) {
-  const somas = new Map<
-    Servico,
-    { campo: Campo; total: number; medidos: number }
-  >();
+  const somas = new Map<Servico, EstatisticaCampo>();
   for (const e of itens) {
     const unicos = new Map<Servico, number | undefined>();
     for (const campo of e.campos) {
       const id = chaveCampo(campo);
       if (!id) continue;
-      if (!somas.has(id)) somas.set(id, { campo, total: 0, medidos: 0 });
+      if (!somas.has(id))
+        somas.set(id, { campo, total: 0, medidos: 0, repetidos: 0 });
       unicos.set(id, unicos.has(id) ? undefined : Number(campo.valor));
     }
     for (const [id, valor] of unicos) {
-      if (valor === undefined) continue;
       const soma = somas.get(id)!;
+      if (valor === undefined) {
+        soma.repetidos++;
+        continue;
+      }
+      soma.minimo = Math.min(soma.minimo ?? valor, valor);
+      soma.maximo = Math.max(soma.maximo ?? valor, valor);
       soma.total += valor;
       soma.medidos++;
     }

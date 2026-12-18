@@ -56,9 +56,19 @@ export function perfil(e: Elemento) {
               ? "Elétrica"
               : /Ifc(Beam|Column|Footing|Pile|Reinforcing)/.test(e.classe)
                 ? "Estrutura"
-                : /Ifc(Wall|Door|Window|Covering|Furniture)/.test(e.classe)
-                  ? "Arquitetura"
-                  : "Outras";
+                : /Ifc(Pipe|SanitaryTerminal|Valve|Pump|Tank|FlowMeter)/.test(
+                      e.classe,
+                    )
+                  ? "Hidrossanitária"
+                  : /IfcFireSuppressionTerminal/.test(e.classe)
+                    ? "Incêndio"
+                    : /Ifc(Duct|AirTerminal|Fan)/.test(e.classe)
+                      ? "Climatização"
+                      : /Ifc(Wall|Door|Window|Covering|Furniture)/.test(
+                            e.classe,
+                          )
+                        ? "Arquitetura"
+                        : "Outras";
   const associados = e.campos.filter((c) =>
     /itens.associados/i.test(c.conjunto),
   );

@@ -1,3 +1,4 @@
+import { RegraQuantidade } from "@/features/bim/perguntas-obra";
 import { useState } from "react";
 import { BookmarkPlus, Pencil, Trash2 } from "lucide-react";
 import { z } from "zod";
@@ -201,24 +202,13 @@ export function Catalogo({
           )}
         </div>
       )}
-      <select
-        aria-label="Cálculo do quantitativo"
-        value={filtro.servico}
-        onChange={(e) =>
-          aplicar({
-            ...filtro,
-            servico: e.target.value as Servico,
-            eletrica: "",
-            caminho: [],
-          })
+      <RegraQuantidade
+        opcoes={opcoes}
+        valor={filtro.servico}
+        mudar={(servico) =>
+          aplicar({ ...filtro, servico, eletrica: "", caminho: [] })
         }
-      >
-        {Array.from(opcoes, ([s, n]) => (
-          <option key={s} value={s}>
-            {n}
-          </option>
-        ))}
-      </select>
+      />
     </>
   );
 }

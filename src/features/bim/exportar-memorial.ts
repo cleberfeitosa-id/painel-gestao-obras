@@ -140,6 +140,10 @@ export function csvMemorial(
         );
       linhas.push(linha);
     }
+  return csvLinhas(linhas);
+}
+
+export function csvLinhas(linhas: Valor[][]) {
   return "\uFEFF" + linhas.map((l) => l.map(campo).join(";")).join("\r\n");
 }
 
@@ -148,12 +152,18 @@ export function baixarMemorial(
   cat: CatalogoIfc,
   grupos: GrupoMemorial[],
 ) {
+  baixarCsv(
+    csvMemorial(f, cat, grupos),
+    "memorial-ifc-" + f.sha.slice(0, 10) + "-v" + cat.atual.versao + ".csv",
+  );
+}
+
+export function baixarCsv(csv: string, nome: string) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(
-    new Blob([csvMemorial(f, cat, grupos)], { type: "text/csv;charset=utf-8" }),
+    new Blob([csv], { type: "text/csv;charset=utf-8" }),
   );
-  link.download =
-    "memorial-ifc-" + f.sha.slice(0, 10) + "-v" + cat.atual.versao + ".csv";
+  link.download = nome;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }

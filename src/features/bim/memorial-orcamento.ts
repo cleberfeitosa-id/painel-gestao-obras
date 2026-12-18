@@ -17,11 +17,18 @@ import { chaveCampo, previsto, type Servico } from "@/features/bim/execucao";
 import type { Elemento } from "@/features/bim/quantitativos";
 
 export type LinhaOrcamentoIfc = ItemOrcamentoIfc & {
+  fontePlanilha?: string;
   preco: number | null;
   composicao_versao: string | null;
   atualizacaoComposicao?: string;
   coeficientes?: string[];
-  recursos?: { nome: string; unidade: string; quantidade: number }[];
+  recursos?: {
+    nome: string;
+    unidade: string;
+    quantidade: number;
+    categoria?: string;
+    auxiliar?: boolean;
+  }[];
 };
 type Orcamento = {
   id: string;
@@ -90,7 +97,7 @@ export function lerRascunho(valor: string | null): Escolhas {
   return revisao;
 }
 
-function medida(e: Elemento, servico: Servico) {
+export function medidaParcela(e: Elemento, servico: Servico) {
   const q = previsto(e, servico);
   if (q === undefined || !Number.isFinite(q) || q <= 0) return;
   if (servico === "elemento")
@@ -140,6 +147,10 @@ function medida(e: Elemento, servico: Servico) {
       campo.conjunto +
       "." +
       campo.nome +
+      (campo.conjunto === "IfcPile · extrusão circular" &&
+      campo.nome === "Comprimento modelado"
+        ? " (Depth, não perfuração)"
+        : "") +
       " · " +
       numero(q) +
       " " +
@@ -158,7 +169,7 @@ export function prepararParcelas(
 ) {
   return sugerirVinculos(itens, catalogo.linhas).map((s) => {
     const identidade = identificarElemento(s.elemento);
-    const manual = medida(s.elemento, servico);
+    const manual = medidaParcela(s.elemento, servico);
     // Uma consulta de area, caixas ou Qto nao herda a regra de contagem da peca.
     const base: SugestaoIfc =
       servico === "elemento" || s.bloqueado

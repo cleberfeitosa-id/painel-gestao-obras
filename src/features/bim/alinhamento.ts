@@ -81,16 +81,24 @@ export function conferirAlinhamento(
       ifc.z !== z
     )
       throw Error("Confira o plano e as coordenadas.");
-    if (
-      pares
-        .slice(0, i)
-        .some(
-          (p) =>
-            Math.hypot(p.pdf.x - pdf.x, p.pdf.y - pdf.y) < 1e-4 ||
-            Math.hypot(p.ifc.x - ifc.x, p.ifc.y - ifc.y) < 1e-4,
-        )
-    )
-      throw Error("Escolha pontos distintos.");
+    for (let j = 0; j < i; j++) {
+      const outro = pares[j];
+      const repetidoPdf =
+        Math.hypot(outro.pdf.x - pdf.x, outro.pdf.y - pdf.y) < 1e-4;
+      const repetidoIfc =
+        Math.hypot(outro.ifc.x - ifc.x, outro.ifc.y - ifc.y) < 1e-4;
+      if (repetidoPdf || repetidoIfc) {
+        const onde =
+          repetidoPdf && repetidoIfc
+            ? "no PDF e no IFC"
+            : repetidoPdf
+              ? "no PDF"
+              : "no IFC (em planta)";
+        throw Error(
+          `Os pares ${j + 1} e ${i + 1} coincidem ${onde}. Remarque um deles em outra referência.`,
+        );
+      }
+    }
   }
   const ajuste = pares.slice(0, pares.length - nControle);
   const n = ajuste.length;
@@ -138,9 +146,45 @@ export function conferirAlinhamento(
   const { x, y } = vetores.reduce((a, b) =>
     Math.hypot(a.x, a.y) > Math.hypot(b.x, b.y) ? a : b,
   );
-  const distribuido =
-    Math.hypot(x, y) >= 2 &&
-    vetores.some((p) => Math.abs(x * p.y - y * p.x) / Math.hypot(x, y) > 0.3);
+  const distancia = Math.hypot(x, y);
+  if (
+    ![distancia, rms, maximo, picoControle, controle ?? 0].every(
+      Number.isFinite,
+    )
+  )
+    throw Error("Precisão inválida. Confira as coordenadas.");
+  const afastamento = Math.max(
+    ...vetores.map((p) => Math.abs(x * p.y - y * p.x) / distancia),
+  );
+  if (!Number.isFinite(afastamento)) throw Error("Confira as coordenadas.");
+  const distribuido = distancia >= 2 && afastamento > 0.3;
+  // As mensagens e a liberacao da confirmacao usam os mesmos criterios.
+  const bloqueios: string[] = [];
+  if (n < 3) bloqueios.push("Marque pelo menos três pares de ajuste.");
+  if (controle === undefined)
+    bloqueios.push(
+      "Falta o par de controle. Use uma quarta referência independente.",
+    );
+  if (n >= 3 && distancia < 2)
+    bloqueios.push(
+      "Use um ponto de ajuste a pelo menos 2 m do primeiro no IFC.",
+    );
+  if (n >= 3 && afastamento <= 0.3)
+    bloqueios.push(
+      "Os pontos de ajuste estão quase em linha. Marque uma quina a mais de 30 cm do eixo entre o primeiro e o mais distante.",
+    );
+  if (rms > 0.04 || maximo > 0.08) {
+    const pior = erros.indexOf(maximo) + 1;
+    bloqueios.push(
+      `Confira os pares de ajuste, começando pelo ${pior}. ${rms > 0.04 ? "O erro médio quadrático passa de 4 cm." : ""} ${maximo > 0.08 ? "O maior desvio passa de 8 cm." : ""}`.trim(),
+    );
+  }
+  if (controle !== undefined && (controle > 0.04 || picoControle > 0.08))
+    bloqueios.push(
+      nControle === 1
+        ? `O controle (par ${pares.length}) difere mais de 4 cm da posição prevista. Confira a mesma quina nos dois desenhos.`
+        : "Confira os controles: limite de 4 cm para a raiz do erro quadrático médio e 8 cm por ponto.",
+    );
   return {
     pdfParaIfc,
     ifcParaPdf,
@@ -151,13 +195,7 @@ export function conferirAlinhamento(
     nControle,
     picoControle,
     distribuido,
-    valido:
-      n >= 3 &&
-      picoControle <= 0.08 &&
-      distribuido &&
-      controle !== undefined &&
-      controle <= 0.04 &&
-      rms <= 0.04 &&
-      maximo <= 0.08,
+    bloqueios,
+    valido: bloqueios.length === 0,
   };
 }

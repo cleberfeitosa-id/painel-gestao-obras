@@ -2554,7 +2554,12 @@ export async function criarTarefaIfc(entrada: unknown) {
     const { data } = await cliente.from("perfis").select("id").eq("id", p.responsavel).eq("ativo", true).single();
     if (!data) return { erro: "Selecione um responsável ativo." };
   }
+  if (p.supervisor) {
+    const { data } = await cliente.from("perfis").select("id").eq("id", p.supervisor).eq("ativo", true).single();
+    if (!data) return { erro: "Selecione um supervisor ativo." };
+  }
   const tarefa = {
+    supervisor_id: p.supervisor, exige_foto: p.exigeFoto,
     id: p.id, obra_id: p.obra, criado_por: user.id, titulo: p.titulo,
     descricao: p.descricao || null, prioridade: p.prioridade, prazo: p.prazo,
     responsavel_id: p.responsavel, ancora_ifc: p.ancora,
@@ -2562,7 +2567,7 @@ export async function criarTarefaIfc(entrada: unknown) {
   const { error } = await cliente.from("tarefas").insert(tarefa);
   if (error?.code === "23505") {
     const { data } = await cliente.from("tarefas")
-      .select("id,obra_id,criado_por,titulo,descricao,prioridade,prazo,responsavel_id,ancora_ifc")
+      .select("id,obra_id,criado_por,titulo,descricao,prioridade,prazo,responsavel_id,ancora_ifc,supervisor_id,exige_foto")
       .eq("id", p.id).eq("criado_por", user.id).eq("obra_id", p.obra).maybeSingle();
     if (!isDeepStrictEqual(data, tarefa)) return { erro: "A tentativa anterior já foi registrada com outros dados. Confira a tarefa na obra." };
   } else if (error) {

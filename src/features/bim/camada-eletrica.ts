@@ -1,3 +1,5 @@
+import { etiquetaPeca } from "@/features/bim/estatisticas-ifc";
+import type { Servico } from "@/features/bim/execucao";
 import { possiveis, funcao, type Distancia } from "@/features/bim/cargas";
 import * as T from "three";
 import type { FragmentsModel } from "@thatopen/fragments";
@@ -17,6 +19,7 @@ export type Camada = {
     compartilhados: Map<Elemento, string[]>,
   ) => void;
   etiquetas: boolean;
+  dadosIfc?: { medida?: Servico };
   fios: boolean;
   rota: boolean;
   consulta: ConsultaEletrica | "";
@@ -112,10 +115,8 @@ export function camadaEletrica(
     tempo = agora;
     const w = dom.clientWidth,
       h = dom.clientHeight;
-    const painel = dom.parentElement?.querySelector("aside");
-    const fim = painel?.clientWidth
-      ? painel.getBoundingClientRect().left - 8
-      : w - 8;
+    // A cena ja reserva o espaco do painel lateral. Nao usar coordenadas globais.
+    const fim = w - 8;
     const ocupados: { x: number; y: number }[] = [];
     const candidatos = marcas
       .flatMap((m) => {
@@ -194,6 +195,17 @@ export function camadaEletrica(
       faltam.forEach((e, i) => {
         if (b[i] && !b[i].isEmpty()) caixas.set(e, b[i]);
       });
+    }
+    if (o.dadosIfc) {
+      for (const e of grupo) {
+        const caixa = caixas.get(e);
+        if (caixa)
+          marcas.push({
+            centro: caixa.getCenter(new T.Vector3()),
+            rotulo: etiquetaPeca(e, o.dadosIfc.medida),
+          });
+      }
+      return { aviso: "", percurso: [] };
     }
     const perfis = grupo.filter((e) => caixas.has(e)).map(perfil);
     const tubos: { a: T.Vector3; b: T.Vector3; r: number; cor: string }[] = [];
@@ -407,7 +419,7 @@ export function camadaEletrica(
       for (const p of perfis)
         marcas.push({
           centro: caixas.get(p.e)!.getCenter(new T.Vector3()),
-          rotulo: texto(p, o),
+          rotulo: p.disciplina === "Elétrica" ? texto(p, o) : etiquetaPeca(p.e),
         });
     return { aviso, percurso };
   }

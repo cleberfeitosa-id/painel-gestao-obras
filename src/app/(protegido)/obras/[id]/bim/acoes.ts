@@ -1,4 +1,7 @@
 "use server";
+import { ancoraIfc } from "@/features/bim/selecao-integrada";
+import { producaoUnica } from "@/features/bim/tarefas-existentes";
+import { revalidatePath } from "next/cache";
 import { createHmac } from "node:crypto";
 import {
   esquemaPar,
@@ -17,7 +20,7 @@ import { visualizadorAtivo } from "@/features/bim/disponibilidade";
 import { assinarUpload } from "@/lib/armazenamento";
 import {
   esquemaModelo,
-  modelosCompletos,
+  catalogoModelos,
   partesModelo,
   prefixoModelo,
 } from "@/features/bim/partes-ifc";
@@ -78,10 +81,11 @@ export async function listarModelos(obra: string) {
     objetos.push(...data);
     if (data.length < 100) break;
   }
-  const modelos = modelosCompletos(objetos);
+  const { modelos, desvinculados } = catalogoModelos(objetos);
   return {
     podeEnviar: acesso.podeEnviar,
     modelos,
+    desvinculados: acesso.podeEnviar ? desvinculados : [],
     pares: listarPares(objetos, modelos),
   };
 }
@@ -92,7 +96,11 @@ export async function prepararModelo(obra: string, modelo: ModeloIfc) {
   const { data, error } = await createAdminClient()
     .storage.from(BUCKET)
     .list(obra, { search: prefixoModelo(m.data) });
-  if (error) return null;
+  if (
+    error ||
+    data.some((o) => o.name === "desvinculado." + prefixoModelo(m.data))
+  )
+    return null;
   return Promise.all(
     partesModelo(m.data).map(async (p) => {
       if (data.some((o) => o.name === p.nome && o.metadata?.size === p.tamanho))
@@ -118,7 +126,12 @@ export async function abrirModelo(
     bucket.list(obra, { search: prefixoModelo(m.data) }),
     bucket.createSignedUrls(caminhos, 300),
   ]);
-  if (lista.error || assinadas.error) return null;
+  if (
+    lista.error ||
+    assinadas.error ||
+    lista.data.some((o) => o.name === "desvinculado." + prefixoModelo(m.data))
+  )
+    return null;
   const urls: string[] = [];
   const versoes = [];
   for (const [i, parte] of partes.entries()) {
@@ -187,4 +200,202 @@ export async function salvarCompatibilizacao(
       },
     );
   return !error;
+}
+
+export async function configurarModelo(
+  obra: string,
+  modelo: ModeloIfc,
+  operacao: "padrao" | "desvincular" | "restaurar",
+) {
+  const m = esquemaModelo.safeParse(modelo);
+  if (!m.success || !["padrao", "desvincular", "restaurar"].includes(operacao))
+    return null;
+  const lista = await listarModelos(obra);
+  if (!lista?.podeEnviar) return null;
+  const prefixo = prefixoModelo(m.data);
+  const origens =
+    operacao === "restaurar" ? lista.desvinculados : lista.modelos;
+  if (!origens.some((a) => prefixoModelo(a) === prefixo)) return null;
+  const bucket = createAdminClient().storage.from(BUCKET);
+  const suspenso = obra + "/desvinculado." + prefixo;
+  const padrao = obra + "/padrao." + prefixo;
+  const { error } =
+    operacao === "restaurar"
+      ? await bucket.remove([suspenso])
+      : await bucket.upload(
+          operacao === "padrao" ? padrao : suspenso,
+          Buffer.from("1"),
+          {
+            contentType: "application/octet-stream",
+            cacheControl: "0",
+            upsert: true,
+          },
+        );
+  if (error) return null;
+  return listarModelos(obra);
+}
+
+// Apenas os campos necessarios para diferenciar servicos repetidos, sem anexos ou custos.
+export async function buscarTarefasSemIfc(
+  obra: string,
+  texto: string,
+  planta?: string,
+  pagina?: number,
+) {
+  const filtro = z
+    .object({
+      texto: z.string().trim().max(120),
+      planta: z.uuid().optional(),
+      pagina: z.number().int().positive().optional(),
+    })
+    .safeParse({ texto, planta, pagina });
+  if (!filtro.success) return null;
+  const acesso = await acessoModelos(obra);
+  if (!acesso?.podeEnviar) return null;
+  const lista = [];
+  for (let i = 0; i < 5000; i += 500) {
+    const q = acesso.cliente
+      .from("tarefas")
+      .select(
+        "id,titulo,status,aprovacao,atualizado_em,planta_id,pagina,ponto_x,ponto_y",
+      )
+      .eq("obra_id", obra)
+      .is("ancora_ifc", null)
+      .order("id")
+      .range(i, i + 499);
+    if (planta) q.eq("planta_id", planta);
+    if (pagina) q.eq("pagina", pagina);
+    if (filtro.data.texto)
+      q.ilike(
+        "titulo",
+        "%" + filtro.data.texto.replace(/[\\%_]/g, "\\$&") + "%",
+      );
+    const { data, error } = await q;
+    if (error) return null;
+    lista.push(...data);
+    if (data.length < 500) break;
+  }
+  return lista;
+}
+export async function vincularTarefaExistente(entrada: unknown) {
+  const pedido = z
+    .object({
+      obra: z.uuid(),
+      usuario: z.uuid(),
+      id: z.uuid(),
+      versao: z.iso.datetime({ offset: true }),
+      ancora: ancoraIfc,
+    })
+    .safeParse(entrada);
+  if (!pedido.success)
+    return { erro: "Confira a tarefa e as peças da seleção." };
+  const p = pedido.data;
+  const acesso = await acessoModelos(p.obra);
+  if (!acesso?.podeEnviar || acesso.escopo !== p.usuario + ":" + p.obra)
+    return { erro: "Sem acesso à gestão desta obra." };
+  const { ancora } = p;
+  const modelos = await listarModelos(p.obra);
+  if (
+    !modelos?.modelos.some(
+      (m) => m.hash === ancora.sha && m.nome === ancora.modelo,
+    )
+  )
+    return { erro: "Abra a revisão cadastrada nos modelos ativos da obra." };
+  const { data, error } = await acesso.cliente
+    .from("tarefas")
+    .update({ ancora_ifc: ancora })
+    .eq("id", p.id)
+    .eq("obra_id", p.obra)
+    .eq("atualizado_em", p.versao)
+    .is("ancora_ifc", null)
+    .select("id,titulo,exige_foto,status,responsavel_id")
+    .maybeSingle();
+  if (error)
+    return {
+      erro: error.message.includes("Origem IFC imutavel")
+        ? "O banco ainda não permite o primeiro vínculo. É necessário aplicar a migração de tarefas existentes."
+        : "Não foi possível confirmar o vínculo. Consulte a tarefa antes de tentar novamente.",
+    };
+  if (!data)
+    return {
+      erro: "Tarefa alterada, vinculada ou indisponível. Atualize a busca.",
+    };
+  revalidatePath("/tarefas");
+  revalidatePath("/tarefas/" + data.id);
+  revalidatePath("/obras/" + p.obra + "/bim");
+  const foto =
+    data.exige_foto && data.responsavel_id === p.usuario
+      ? await acesso.cliente
+          .from("tarefa_anexos")
+          .select("id")
+          .eq("tarefa_id", data.id)
+          .eq("tipo", "imagem")
+          .limit(1)
+      : null;
+  return {
+    tarefa: {
+      id: data.id,
+      titulo: data.titulo,
+      ancora,
+      campo: {
+        foto: !!foto?.data?.length,
+        exigeFoto: data.exige_foto,
+        responsavel: data.responsavel_id === p.usuario,
+        concluida: data.status === "concluido",
+      },
+    },
+  };
+}
+
+export async function producaoIfc(obra: string, sha: string) {
+  if (
+    !z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .safeParse(sha).success
+  )
+    return null;
+  const acesso = await acessoModelos(obra);
+  if (!acesso?.podeEnviar) return null;
+  const pecas: string[] = [];
+  const parcelas = [];
+  for (let inicio = 0; ; inicio += 200) {
+    const { data, error } = await acesso.cliente
+      .from("tarefas")
+      .select("ancora_ifc")
+      .eq("obra_id", obra)
+      .eq("ancora_ifc->>sha", sha)
+      .eq("ancora_ifc->>execucao", "elemento")
+      .eq("status", "concluido")
+      .eq("aprovacao", "aprovado")
+      .order("id")
+      .range(inicio, inicio + 199);
+    if (error) return null;
+    for (const r of data) {
+      const a = ancoraIfc.safeParse(r.ancora_ifc);
+      if (a.success) for (const p of a.data.pecas) pecas.push(p.guid);
+    }
+    if (data.length < 200) break;
+  }
+  for (let inicio = 0; ; inicio += 500) {
+    const { data, error } = await acesso.cliente
+      .from("ifc_associacoes_atuais")
+      .select("servico,guid,quantidade,unidade")
+      .eq("obra_id", obra)
+      .eq("sha", sha)
+      .eq("vigente", true)
+      .eq("duplicado", false)
+      .eq("decisao", "conferir")
+      .eq("status", "concluido")
+      .eq("aprovacao", "aprovado")
+      .not("tarefa_id", "is", null)
+      .order("orcamento_id")
+      .order("servico")
+      .order("guid")
+      .range(inicio, inicio + 499);
+    if (error) return null;
+    parcelas.push(...data);
+    if (data.length < 500) break;
+  }
+  return producaoUnica(pecas, parcelas);
 }

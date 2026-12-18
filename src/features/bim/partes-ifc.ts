@@ -57,3 +57,29 @@ export function modelosCompletos(objetos: Objeto[]) {
   }
   return modelos.sort((a, b) => b.criado.localeCompare(a.criado));
 }
+
+// Marcadores no diretorio privado da obra. Nenhuma parte do IFC e apagada.
+export function catalogoModelos(
+  objetos: (Objeto & { updated_at?: string | null })[],
+) {
+  const marcadores = new Map(
+    objetos.map((o) => [o.name, o.updated_at ?? o.created_at]),
+  );
+  const lista = modelosCompletos(objetos);
+  const ativos = lista.filter(
+    (m) => !marcadores.has("desvinculado." + prefixoModelo(m)),
+  );
+  const preferidos = ativos
+    .flatMap((m) => {
+      const data = marcadores.get("padrao." + prefixoModelo(m));
+      return data ? [{ m, data }] : [];
+    })
+    .sort((a, b) => b.data.localeCompare(a.data));
+  const primeiro = preferidos[0]?.m;
+  return {
+    modelos: primeiro
+      ? [primeiro, ...ativos.filter((m) => m !== primeiro)]
+      : ativos,
+    desvinculados: lista.filter((m) => !ativos.includes(m)),
+  };
+}

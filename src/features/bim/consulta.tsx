@@ -1,11 +1,26 @@
 import {
+  AcoesGrupo,
+  BotaoIsolar,
+  type ControleGrupo,
+} from "@/features/bim/acoes-grupo";
+import {
+  EstatisticasGrupo,
+  type ControleEtiquetas,
+} from "@/features/bim/estatisticas-grupo";
+import { MemoriaQuantidade } from "@/features/bim/memoria-quantidade";
+import {
+  PainelQuantidades,
+  type Levantamento,
+} from "@/features/bim/painel-quantidades";
+import {
   cargas,
   chave,
   type Revisao,
   type Ajuste,
 } from "@/features/bim/cargas";
 import { Composicao } from "@/features/bim/composicao";
-import { useState, useMemo } from "react";
+import { producaoIfc } from "@/app/(protegido)/obras/[id]/bim/acoes";
+import { useState, useMemo, useEffect } from "react";
 import {
   ChevronRight,
   X,
@@ -14,12 +29,12 @@ import {
   Download,
   Upload,
   Focus,
-  Layers3,
+  EyeOff,
+  ScanLine,
 } from "lucide-react";
 import { normalizar, type Elemento } from "@/features/bim/quantitativos";
 import {
   conferirExecucao,
-  somasDaSelecao,
   medidas,
   previsto,
   chaveCampo,
@@ -27,7 +42,8 @@ import {
   type Servico,
 } from "@/features/bim/execucao";
 
-import { tipicas } from "@/features/bim/tipicas";
+import { grupoArmadura } from "@/features/bim/tipicas";
+import { PerguntasObra, EstimarInsumos } from "@/features/bim/perguntas-obra";
 import {
   perfil,
   linhasEletricas,
@@ -105,16 +121,28 @@ const paleta = [
   "#728394",
 ];
 type Props = {
+  obra?: string;
+  visivel: boolean;
+  quantificar: (s: Servico) => void;
   integrarSelecao?: (grupo: Elemento[]) => void;
-  orcar?: (itens: Elemento[], servico: Servico) => void;
+  levantamento?: Levantamento;
+  busca: string;
+  buscar: (texto: string) => void;
   extra?: Camada;
   percurso: Elemento[];
   legenda: string;
-  ilustrar: (itens: Elemento[], o?: Camada) => void;
+  ilustrar: (itens: Elemento[], o?: Camada, cores?: Cores) => void;
   origem: string;
   isolar: (origem: string) => void;
   cobertura: string;
-  restringir: (grupo: Elemento[]) => void;
+  restringir: (grupo: Elemento[], cores?: Cores) => void;
+  isoladas?: Elemento[];
+  sairIsolamento: () => void;
+  usarGrupo: ControleGrupo["usar"];
+  temSelecao: boolean;
+  bloqueados: ReadonlySet<number>;
+  isolarPeca: (e: Elemento) => void;
+  ocultarPeca: (e: Elemento) => void;
   itens: Elemento[];
   escopo: string;
   sha: string;
@@ -127,8 +155,13 @@ type Props = {
   fechar: () => void;
 };
 export default function Consulta({
+  obra,
+  visivel,
   integrarSelecao,
-  orcar,
+  quantificar,
+  levantamento,
+  busca,
+  buscar,
   itens,
   escopo: escopoLocal,
   sha,
@@ -140,6 +173,13 @@ export default function Consulta({
   legenda: nota,
   ilustrar,
   restringir,
+  isoladas,
+  sairIsolamento,
+  usarGrupo,
+  temSelecao,
+  bloqueados,
+  isolarPeca,
+  ocultarPeca,
   atual,
   selecionar,
   destacar,
@@ -177,14 +217,15 @@ export default function Consulta({
     [perfis],
   );
   const [agrupar, agruparPor] = useState("classe");
-  const [busca, buscar] = useState(""),
-    [local, situar] = useState(""),
+  const [local, situar] = useState(""),
     [servico, mudar] = useState<Servico>("elemento");
   const [aberto, abrir] = useState(""),
     [limite, expandir] = useState(30);
-  const [valores, carregar] = useState(new Map<string, number>()),
+  const [simulacao, carregar] = useState<Map<string, number>>(),
+    [producao, definirProducao] =
+      useState<Awaited<ReturnType<typeof producaoIfc>>>(),
     [aviso, avisar] = useState("");
-  const [colorir, definirCor] = useState("unica");
+  const [colorir, definirCor] = useState("original");
   const origens = useMemo(
     () =>
       Array.from(
@@ -235,7 +276,7 @@ export default function Consulta({
       ),
     [disponiveis],
   );
-  const atalhos = useMemo(() => tipicas(disponiveis), [disponiveis]);
+
   const campos = useMemo(() => medidas(itens), [itens]);
   const opcoes = useMemo(() => {
     const op = new Map<Servico, string>([["elemento", "Contar elementos"]]);
@@ -249,6 +290,56 @@ export default function Consulta({
       op.set(id, c.nome + " (" + c.unidade + ") · " + c.conjunto);
     return op;
   }, [campos, itens]);
+  useEffect(() => {
+    if (!obra || !visivel || !sha) return;
+    let valido = true;
+    const t = setTimeout(() => {
+      definirProducao(undefined);
+      void producaoIfc(obra, sha)
+        .catch(() => null)
+        .then((r) => {
+          if (valido) definirProducao(r);
+        });
+    }, 100);
+    return () => {
+      valido = false;
+      clearTimeout(t);
+    };
+  }, [obra, sha, visivel]);
+  const oficiais = useMemo(() => {
+    const mapa = new Map<string, number>();
+    const validos = new Set(itens.filter((e) => !e.colide).map((e) => e.guid));
+    function unidade(u: string) {
+      return u
+        .toLowerCase()
+        .trim()
+        .replace(/^un(id(ade)?s?|d)?\.?$/, "un")
+        .replace("²", "2")
+        .replace("³", "3");
+    }
+    for (const p of producao?.registros ?? []) {
+      const un =
+        p.servico === "elemento" || p.servico === "caixa42"
+          ? "un"
+          : p.servico === "reboco"
+            ? "m²"
+            : campos.get(p.servico as Servico)?.unidade;
+      if (validos.has(p.guid) && un && unidade(un) === unidade(p.unidade))
+        mapa.set(p.servico + "/" + p.guid, p.quantidade);
+    }
+    return mapa;
+  }, [itens, campos, producao]);
+  const valores = simulacao ?? oficiais;
+  const fonteExecucao = !obra
+    ? "Produção restrita à gestão."
+    : producao === null
+      ? "Falha ao consultar produção."
+      : !producao
+        ? "Consultando produção…"
+        : "Somente tarefas concluídas e aprovadas, por serviço e revisão." +
+          (producao.ambiguas
+            ? ` ${producao.ambiguas} parcelas ambíguas fora da soma.`
+            : "");
   const campo = campos.get(servico);
   const termos = normalizar(busca).trim().split(/\s+/);
   const candidatos = indice
@@ -289,7 +380,9 @@ export default function Consulta({
         : agrupar === "origem"
           ? (e.origem ?? "Sem origem")
           : agrupar === "tipo"
-            ? e.tipo
+            ? e.classe === "IfcReinforcingBar"
+              ? grupoArmadura(e)
+              : e.tipo
             : grupo(e, servico);
     if (!grupos.has(chave)) grupos.set(chave, []);
     grupos.get(chave)!.push(e);
@@ -299,7 +392,8 @@ export default function Consulta({
   function distribuir(modo: string) {
     const mapa = new Map<Elemento, string>();
     const legenda = new Map<string, { cor: string; n: number }>();
-    if (modo !== "unica")
+    if (modo === "unica") for (const e of base) mapa.set(e, "#008775");
+    else if (modo !== "original")
       for (const e of base) {
         const chave =
           modo === "tipo"
@@ -324,15 +418,6 @@ export default function Consulta({
   const selecionados = new Set(marcados);
   const total = resumo(lista, servico, valores);
   const un = servico === "reboco" ? "m²" : (campo?.unidade ?? "un.");
-  const informacao = campo
-    ? "Soma por ocorrência · " +
-      opcoes.get(servico) +
-      ". Apenas elementos com essa propriedade e unidade."
-    : servico === "reboco"
-      ? "Área por parede × camadas de reboco. Confira os vãos e a área de cada face."
-      : servico === "caixa42"
-        ? "Soma das caixas 4×2 nos itens associados por ocorrência. Confira especificações com medidas adicionais."
-        : "Contagem de elementos IFC no filtro.";
   function limpar() {
     abrir("");
     expandir(30);
@@ -348,7 +433,7 @@ export default function Consulta({
     situar("");
     isolar("");
     agruparPor("classe");
-    definirCor("unica");
+    definirCor("original");
     limpar();
   }
   function limparTudo() {
@@ -433,7 +518,7 @@ export default function Consulta({
               });
             }
           : undefined,
-        etiquetas: !!extra?.etiquetas,
+        etiquetas: !!extra?.etiquetas && !extra.dadosIfc,
         fios: !!extra?.fios,
         rota: !!extra?.rota,
         consulta: individual ? "" : eletrica,
@@ -449,7 +534,7 @@ export default function Consulta({
       <div className="camadas">
         <div>
           <button
-            aria-pressed={!!extra?.etiquetas}
+            aria-pressed={!!extra?.etiquetas && !extra.dadosIfc}
             onClick={() => alternarCamada("etiquetas")}
           >
             Etiquetas
@@ -529,6 +614,57 @@ export default function Consulta({
     ? valores.get(servicoItem + "/" + atual.guid)
     : undefined;
 
+  const fora = atual?.id !== undefined && bloqueados.has(atual.id);
+  const etiquetas: ControleEtiquetas = {
+    ativas: !!extra?.dadosIfc,
+    medida: extra?.dadosIfc?.medida,
+    exibir: (lista, ativar, medida) =>
+      ilustrar(
+        lista,
+        ativar
+          ? {
+              etiquetas: true,
+              dadosIfc: { medida },
+              fios: false,
+              rota: false,
+              consulta: "",
+              caminho: [],
+            }
+          : undefined,
+        levantamento ? undefined : mapa,
+      ),
+  };
+  const isoladasNaVista = useMemo(() => new Set(isoladas), [isoladas]);
+  const controle: ControleGrupo = {
+    destacar: (grupo) =>
+      destacar(grupo, false, levantamento ? undefined : mapa),
+    isolar: (grupo) => restringir(grupo, levantamento ? undefined : mapa),
+    isoladas,
+    isoladasNaVista,
+    sair: sairIsolamento,
+    usar: usarGrupo,
+    temSelecao,
+  };
+  const usarMedida = simulacao
+    ? undefined
+    : (s: Servico) => (marcados ? usarGrupo(marcados, s) : quantificar(s));
+  if (levantamento)
+    return (
+      <PainelQuantidades
+        {...levantamento}
+        controle={controle}
+        obra={obra}
+        sessao={escopoLocal}
+        sha={sha}
+        etiquetas={etiquetas}
+        producao={oficiais}
+        fonteExecucao={fonteExecucao}
+        filtro={lista}
+        modelo={itens}
+        fechar={fechar}
+        destacar={(lista) => destacar(lista, true)}
+      />
+    );
   return (
     <aside className="consulta vidro" aria-label="Consulta da obra">
       <header>
@@ -540,7 +676,7 @@ export default function Consulta({
             <ArrowLeft />
           </button>
         )}
-        <h2>{atual ? "Componente" : "Quantitativos"}</h2>
+        <h2>{atual ? "Componente" : "Explorar elementos"}</h2>
         <button className="limpar-filtros" onClick={limparTudo}>
           Limpar filtros
         </button>
@@ -567,25 +703,26 @@ export default function Consulta({
         className="rolagem"
         key={atual?.exp ?? JSON.stringify([aberto, eletrica, caminho, versao])}
       >
-        {integrarSelecao && (atual || lista.length > 0) && (
-          <button
-            className="adicionar-ifc"
-            onClick={() => integrarSelecao(atual ? [atual] : lista)}
-          >
-            Adicionar à seleção · {atual ? 1 : lista.length}
-          </button>
+        {simulacao && (
+          <div className="alerta">
+            Simulação local · não inclui produção das tarefas.{" "}
+            <button onClick={() => carregar(undefined)}>
+              Sair da simulação
+            </button>
+          </div>
         )}
-        {orcar && (atual || lista.length > 0) && (
-          <button
-            className="vincular-orcamento"
-            onClick={() =>
-              orcar(atual ? [atual] : lista, atual ? servicoItem : servico)
-            }
-          >
-            Orçamento e memorial · {atual ? "1 peça" : lista.length + " peças"}
-            <ChevronRight />
-          </button>
-        )}
+        {integrarSelecao &&
+          atual &&
+          !fora &&
+          !atual.colide &&
+          atual.id !== undefined && (
+            <button
+              className="adicionar-ifc"
+              onClick={() => integrarSelecao(atual ? [atual] : lista)}
+            >
+              Incluir na seleção · {atual ? 1 : lista.length}
+            </button>
+          )}
         {atual ? (
           <>
             <small>{classe(atual.classe)}</small>
@@ -595,14 +732,26 @@ export default function Consulta({
               {atual.cota !== undefined &&
                 " · " + atual.cota.toLocaleString("pt-BR") + " m"}
             </p>
-            <button
-              className="acao"
-              disabled={atual.id === undefined}
-              onClick={() => destacar([atual], true)}
-            >
-              <Focus />
-              Enquadrar peça
-            </button>
+            {fora ? (
+              <p className="alerta">
+                Peça fora da vista. Confira o pavimento, os filtros ou use
+                Restaurar.
+              </p>
+            ) : (
+              atual.id !== undefined && (
+                <div className="acoes-peca">
+                  <button onClick={() => destacar([atual], true)}>
+                    <Focus /> Enquadrar
+                  </button>
+                  <button onClick={() => isolarPeca(atual)}>
+                    <ScanLine /> Isolar
+                  </button>
+                  <button onClick={() => ocultarPeca(atual)}>
+                    <EyeOff /> Ocultar
+                  </button>
+                </div>
+              )
+            )}
             {atual.id === undefined && !atual.colide && (
               <p>Elemento sem representação localizada na prévia.</p>
             )}
@@ -638,7 +787,7 @@ export default function Consulta({
               </p>
             ))}
             <p>
-              Executado (
+              {simulacao ? "Simulado" : "Executado"} (
               {servicoItem === "elemento"
                 ? "peça"
                 : servicoItem === "reboco"
@@ -718,56 +867,34 @@ export default function Consulta({
                 )}
               </nav>
             )}
-            <details
-              className="arvore"
-              key={disciplina + eletrica + categoria}
-              open={!!disciplina && !eletrica && !categoria}
-            >
-              <summary>{disciplina || "Disciplinas e consultas"}</summary>
-              {disciplinas.map((d) => (
-                <div key={d}>
-                  <button
-                    aria-pressed={d === disciplina && !eletrica}
-                    onClick={() => ramo("", d)}
-                  >
-                    {d}
-                  </button>
-                  {d === disciplina && !eletrica && (
-                    <details className="filhos">
-                      <summary>
-                        Classes da disciplina ({classes.length})
-                      </summary>
-                      {classes.map((c) => (
-                        <button
-                          key={c}
-                          aria-pressed={categoria === c}
-                          onClick={() => {
-                            ramo("", d);
-                            categorizar(c);
-                          }}
-                        >
-                          {classe(c)}
-                        </button>
-                      ))}
-                    </details>
-                  )}
-                  {d === "Elétrica" && (
-                    <div className="filhos">
-                      {opcoesEletricas.map((q) => (
-                        <button
-                          key={q}
-                          aria-pressed={q === eletrica}
-                          onClick={() => ramo(q, d)}
-                        >
-                          {consultasEletricas[q]}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </details>
+            <PerguntasObra
+              itens={itens}
+              perfis={perfis}
+              eletricas={opcoesEletricas}
+              selecionar={(disc, pergunta, eletrica) => {
+                ramo(eletrica ?? "", disc);
+                if (pergunta) {
+                  mudar(pergunta.servico);
+                  categorizar(pergunta.classe);
+                  agruparPor("tipo");
+                }
+                reiniciar((n) => n + 1);
+              }}
+            />
             {eletrica && ferramentas(lista)}
+            {eletrica && visivel && !!lista.length && (
+              <details>
+                <summary>Estatísticas das propriedades IFC</summary>
+                <EstatisticasGrupo
+                  controle={controle}
+                  usarMedida={usarMedida}
+                  catalogo={campos}
+                  itens={lista}
+                  regra={servico}
+                  escopo={marcados ? "Seleção" : aberto || "Filtro"}
+                />
+              </details>
+            )}
             {(eletrica === "circuito" || eletrica === "quadro") &&
               caminho.length > 0 &&
               lista.length > 0 && (
@@ -813,51 +940,18 @@ export default function Consulta({
                 isolar={() => restringir(lista)}
               />
             )}
-            {(atalhos.length > 0 || opcoesEletricas.length > 0) && (
-              <select
-                aria-label="Consultas típicas"
-                value=""
-                onChange={(e) => {
-                  if (e.target.value.startsWith("el/")) {
-                    ramo(
-                      e.target.value.slice(3) as ConsultaEletrica,
-                      "Elétrica",
-                    );
-                    return;
-                  }
-                  consultar("");
-                  navegar([]);
-                  const a = atalhos[Number(e.target.value)];
-                  mudar(a.servico);
-                  categorizar(a.classe);
-                  buscar("");
-                  situar("");
-                  agruparPor("tipo");
-                  limpar();
-                }}
-              >
-                <option disabled value="">
-                  Consultas típicas de obra (
-                  {atalhos.length + opcoesEletricas.length})
-                </option>
-                {opcoesEletricas.length > 0 && (
-                  <optgroup label="Elétrica">
-                    {opcoesEletricas.map((q) => (
-                      <option key={q} value={"el/" + q}>
-                        {consultasEletricas[q]}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {atalhos.map((a, i) => (
-                  <option key={i} value={i}>
-                    {a.nome}
-                  </option>
-                ))}
-              </select>
-            )}
             <details className="bloco-filtro">
               <summary>Filtros e consultas salvas</summary>
+              <select
+                aria-label="Disciplina"
+                value={disciplina}
+                onChange={(e) => ramo("", e.target.value)}
+              >
+                <option value="">Todas as disciplinas</option>
+                {disciplinas.map((d) => (
+                  <option key={d}>{d}</option>
+                ))}
+              </select>
               <Catalogo
                 key={versao}
                 sha={sha ? escopoLocal + ":" + sha : ""}
@@ -1014,6 +1108,7 @@ export default function Consulta({
                 </button>
               </div>
             )}
+            <AcoesGrupo controle={controle} itens={lista} regra={servico} />
             <div className="totais">
               <div>
                 <small>
@@ -1035,7 +1130,7 @@ export default function Consulta({
                 </strong>
               </div>
               <div>
-                <small>Executado</small>
+                <small>{simulacao ? "Simulado" : "Executado"}</small>
                 <strong data-testid="executado">
                   {total.informados
                     ? numero(total.executado) + " " + un
@@ -1043,33 +1138,48 @@ export default function Consulta({
                 </strong>
               </div>
             </div>
+            {visivel && lista.length > 0 && !eletrica && (
+              <EstatisticasGrupo
+                controle={controle}
+                usarMedida={usarMedida}
+                catalogo={campos}
+                itens={lista}
+                regra={servico}
+                escopo={marcados ? "Seleção" : aberto || "Filtro"}
+                etiquetas={
+                  lista.some((e) => e.id !== undefined && !bloqueados.has(e.id))
+                    ? etiquetas
+                    : undefined
+                }
+              />
+            )}
+            <MemoriaQuantidade
+              itens={lista}
+              regra={servico}
+              escopo={marcados ? "Seleção" : aberto || "Filtro"}
+              campo={campo}
+              unidade={un}
+              total={total}
+              valores={valores}
+              fonte={fonteExecucao}
+              simulacao={!!simulacao}
+            />
+            {!marcados &&
+              !simulacao &&
+              total.medidos > 0 &&
+              trilha.length > 0 && (
+                <button
+                  className="adicionar-ifc"
+                  onClick={() => quantificar(servico)}
+                >
+                  Levar filtro a Quantitativos · {numero(total.total)} {un}
+                </button>
+              )}
             {marcados && (
               <p className="legenda">
                 Marque ou desmarque na lista ou no modelo. Os totais e o JSON
                 consideram só a seleção.
               </p>
-            )}
-            {marcados && marcados.length > 0 && (
-              <details>
-                <summary>Outras somas da seleção</summary>
-                <p>
-                  Confira se a soma faz sentido para cada propriedade. A fração
-                  indica a cobertura.
-                </p>
-                {Array.from(somasDaSelecao(marcados), ([id, r]) => {
-                  const c = r.campo;
-                  return (
-                    <div key={id} className="campo">
-                      <span>
-                        {c.nome} · {c.conjunto} ({r.medidos}/{marcados.length})
-                      </span>
-                      <b>
-                        {r.medidos ? numero(r.total) + " " + c.unidade : "—"}
-                      </b>
-                    </div>
-                  );
-                })}
-              </details>
             )}
             {campo &&
               categoria &&
@@ -1088,22 +1198,18 @@ export default function Consulta({
                   com medida única.
                 </p>
               )}
-            <p className="legenda">{informacao}</p>
-            {servico === "reboco" && lista.length > 0 && (
-              <p className="legenda">
-                Fonte ·{" "}
-                {Array.from(
-                  new Set(
-                    lista
-                      .filter((e) => e.area !== undefined)
-                      .map((e) =>
-                        e.fonte === "Cotas"
-                          ? "Cotas › Área"
-                          : "Qto_WallBaseQuantities › NetSideArea",
-                      ),
-                  ),
-                ).join(" e ") || "sem área aplicável"}
-              </p>
+            {total.total > 0 && (un === "m³" || servico === "reboco") && (
+              <EstimarInsumos
+                key={servico + categoria}
+                total={total.total}
+                area={servico === "reboco"}
+                parcial={
+                  total.medidos <
+                  (campo && categoria && !aberto && !marcados
+                    ? candidatos.length
+                    : lista.length)
+                }
+              />
             )}
             {lista.some((e) => e.colide) && (
               <details className="alerta identidades">
@@ -1113,14 +1219,40 @@ export default function Consulta({
                 </summary>
                 <p>
                   Excluídos dos apontamentos. Selecione uma ocorrência para
-                  conferir as propriedades.
+                  conferir as propriedades. Corrija o GlobalId no arquivo de
+                  origem e publique uma nova revisão.
                 </p>
+                <button
+                  disabled={!lista.some((e) => e.colide && e.id !== undefined)}
+                  onClick={() => {
+                    const lote = lista.filter(
+                      (e) => e.colide && e.id !== undefined,
+                    );
+                    destacar(
+                      lote,
+                      true,
+                      new Map(lote.map((e) => [e, "#dc4800"])),
+                    );
+                  }}
+                >
+                  Localizar pendências no 3D
+                </button>
                 {lista
                   .filter((e) => e.colide)
                   .sort((a, b) => a.guid.localeCompare(b.guid))
                   .map((e) => (
-                    <button key={e.exp} onClick={() => selecionar(e)}>
+                    <button
+                      key={e.exp}
+                      onClick={() => {
+                        selecionar(e);
+                        if (e.id !== undefined)
+                          destacar([e], true, new Map([[e, "#dc4800"]]));
+                      }}
+                    >
                       <b>
+                        {e.id === undefined
+                          ? "Sem geometria · "
+                          : "Localizar · "}
                         #{e.exp} · {e.nome}
                       </b>
                       <span>
@@ -1139,13 +1271,13 @@ export default function Consulta({
                   : "sem área aplicável · estimativa parcial."}
               </p>
             )}
-            {total.informados > 0 && (
-              <p>
-                Dados locais · {total.informados} de {lista.length} com
-                apontamento aprovado no arquivo.
-              </p>
-            )}
-            {!eletrica && ferramentas(lista)}
+            {!eletrica &&
+              lista.some((e) => perfis.get(e)?.disciplina === "Elétrica") && (
+                <details>
+                  <summary>Camadas elétricas</summary>
+                  {ferramentas(lista)}
+                </details>
+              )}
             <details className="bloco-filtro">
               <summary>Estilo do destaque</summary>
               <select
@@ -1161,6 +1293,7 @@ export default function Consulta({
                   );
                 }}
               >
+                <option value="original">Preservar cores do IFC</option>
                 <option value="unica">Destaque em uma cor</option>
                 <option value="grupo">
                   {campo || servico === "elemento"
@@ -1196,14 +1329,18 @@ export default function Consulta({
                 {numero(lista.length)}{" "}
                 {lista.length === 1 ? "elemento" : "elementos"}
               </b>
-              <button
-                disabled={!lista.some((e) => e.id !== undefined)}
-                onClick={() => destacar(lista, false, mapa)}
-              >
-                <Layers3 />
-                Destacar
-              </button>
             </div>
+            {integrarSelecao &&
+              lista.length > 0 &&
+              lista.length <= 500 &&
+              lista.every((e) => !e.colide && e.id !== undefined) && (
+                <button
+                  className="adicionar-ifc"
+                  onClick={() => integrarSelecao(lista)}
+                >
+                  Incluir na seleção · {lista.length}
+                </button>
+              )}
             {lista.length > 1 && (
               <button
                 className="multiplos"
@@ -1214,7 +1351,7 @@ export default function Consulta({
                 Enquadrar grupo
               </button>
             )}
-            {!marcados && base.length > 0 && (
+            {!marcados && base.length > 1 && (
               <button
                 className="multiplos"
                 onClick={() => {
@@ -1238,7 +1375,7 @@ export default function Consulta({
                     .map(([nome, it]) => {
                       const dados = resumo(it, servico, valores);
                       return (
-                        <li key={nome}>
+                        <li key={nome} className="grupo-consulta">
                           <button
                             onClick={() => {
                               selecionar();
@@ -1250,7 +1387,8 @@ export default function Consulta({
                               {nome}
                               {dados.informados > 0 && (
                                 <small>
-                                  Executado · {numero(dados.executado)} {un} (
+                                  {simulacao ? "Simulado" : "Executado"} ·{" "}
+                                  {numero(dados.executado)} {un} (
                                   {dados.informados}/{it.length})
                                 </small>
                               )}
@@ -1262,6 +1400,17 @@ export default function Consulta({
                             </b>
                             <ChevronRight />
                           </button>
+                          {it.some((e) => e.id !== undefined) && (
+                            <BotaoIsolar
+                              nome={nome}
+                              ativo={
+                                it.length === isoladasNaVista.size &&
+                                it.every((e) => isoladasNaVista.has(e))
+                              }
+                              isolar={() => controle.isolar(it)}
+                              sair={controle.sair}
+                            />
+                          )}
                         </li>
                       );
                     })
@@ -1271,6 +1420,12 @@ export default function Consulta({
                         aria-pressed={
                           marcados ? selecionados.has(e) : undefined
                         }
+                        disabled={
+                          !!marcados &&
+                          !selecionados.has(e) &&
+                          e.id !== undefined &&
+                          bloqueados.has(e.id)
+                        }
                         onClick={() => (marcados ? alternar(e) : selecionar(e))}
                       >
                         {marcados && (
@@ -1279,6 +1434,9 @@ export default function Consulta({
                         <span>
                           {e.nome}
                           <small>
+                            {e.id !== undefined &&
+                              bloqueados.has(e.id) &&
+                              "Fora da vista · "}
                             {e.origem} · {e.local} · #{e.exp}
                           </small>
                         </span>
@@ -1301,7 +1459,7 @@ export default function Consulta({
               </button>
             )}
             <details>
-              <summary>Apontamentos locais</summary>
+              <summary>Simular com arquivo JSON</summary>
               <p>
                 {eletrica && (
                   <b>

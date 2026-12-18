@@ -5,6 +5,7 @@ import {
   indexarAprovacoes,
   memoriaAprovada,
 } from "@/features/bim/aprovacao-quantitativo";
+import { colunasMemorial } from "@/features/bim/colunas-memorial";
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import {
@@ -81,7 +82,7 @@ export async function consultarOrcamentoIfc(
       cliente
         .from("orcamento_itens")
         .select(
-          "id,item,codigo,descricao,unidade,grupo,quantidade,valor_unitario,composicao_versao,composicoes(id,obra_id,nome,unidade,atualizado_em,composicao_componentes!composicao_componentes_composicao_id_fkey(nome,quantidade,unidade))",
+          "id,item,codigo,descricao,unidade,grupo,quantidade,dados,valor_unitario,composicao_versao,composicoes(id,obra_id,nome,unidade,atualizado_em,composicao_componentes!composicao_componentes_composicao_id_fkey(nome,quantidade,unidade,categoria,composicao_referencia_id))",
         )
         .eq("orcamento_id", atual.id)
         .eq("ativo", true)
@@ -92,29 +93,9 @@ export async function consultarOrcamentoIfc(
       500,
     );
     if (falha) throw falha;
-    const linhas: LinhaOrcamentoIfc[] = data.map(
-      ({ composicoes, valor_unitario, ...linha }) => {
-        const comp = composicoes?.obra_id === obra ? composicoes : null;
-        return {
-          ...linha,
-          composicao_id: comp?.id ?? null,
-          composicao: comp?.nome,
-          unidadeComposicao: comp?.unidade,
-          atualizacaoComposicao: comp?.atualizado_em,
-          recursos: comp?.composicao_componentes
-            .slice()
-            .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
-          componentes: comp?.composicao_componentes.map((c) => c.nome).sort(),
-          coeficientes: comp?.composicao_componentes
-            .map((c) => c.quantidade + " " + c.unidade + " · " + c.nome)
-            .sort(),
-          preco: financeiro ? valor_unitario : null,
-        };
-      },
-    );
     const { data: confere } = await cliente
       .from("orcamentos")
-      .select("versao,atualizado_em")
+      .select("versao,atualizado_em,colunas")
       .eq("obra_id", obra)
       .eq("id", atual.id)
       .single();
@@ -125,6 +106,52 @@ export async function consultarOrcamentoIfc(
       return {
         erro: "O orçamento mudou durante a leitura. Atualize para conferir a nova versão.",
       };
+    const resolver = colunasMemorial(confere.colunas);
+    const linhas: LinhaOrcamentoIfc[] = data
+      .filter(
+        (l) => !resolver || l.unidade || l.composicoes || l.quantidade !== 0,
+      )
+      .map(({ composicoes, dados, valor_unitario, ...linha }) => {
+        const comp = composicoes?.obra_id === obra ? composicoes : null;
+        return {
+          ...linha,
+          ...resolver?.(linha, dados),
+          composicao_id: comp?.id ?? null,
+          composicao: comp?.nome,
+          unidadeComposicao: comp?.unidade,
+          atualizacaoComposicao: comp?.atualizado_em,
+          recursos: comp?.composicao_componentes
+            .map(
+              ({
+                nome,
+                quantidade,
+                unidade,
+                categoria,
+                composicao_referencia_id,
+              }) => ({
+                nome,
+                quantidade,
+                unidade,
+                categoria,
+                auxiliar: !!composicao_referencia_id,
+              }),
+            )
+            .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+          componentes: comp?.composicao_componentes.map((c) => c.nome).sort(),
+          coeficientes: comp?.composicao_componentes
+            .map((c) => c.quantidade + " " + c.unidade + " · " + c.nome)
+            .sort(),
+          preco: financeiro ? valor_unitario : null,
+        };
+      });
+    if (resolver)
+      linhas.sort((a, b) =>
+        (a.item ?? a.codigo ?? "").localeCompare(
+          b.item ?? b.codigo ?? "",
+          "pt-BR",
+          { numeric: true },
+        ),
+      );
     return {
       usuario: user.id,
       responsavel: perfil.nome,
@@ -150,7 +177,9 @@ export async function consultarOrcamentoIfc(
 export async function consultarVinculosIfc(
   entrada: unknown,
 ): Promise<ColaboracaoIfc | { erro: string; local?: boolean }> {
-  const validado = esquemaLeituraIfc.safeParse(entrada);
+  const validado = esquemaLeituraIfc
+    .extend({ somenteParcelas: z.boolean().optional() })
+    .safeParse(entrada);
   const negado = { erro: "Associações IFC indisponíveis para este acesso." };
   if (!validado.success || !visualizadorAtivo(validado.data.obra))
     return negado;
@@ -201,7 +230,7 @@ export async function consultarVinculosIfc(
   if (versao !== undefined) aceites.eq("versao", versao);
   const [lotes, tarefas, aprovados] = await Promise.all([
     buscarTodasLinhas(consulta, 500),
-    sha
+    sha && !validado.data.somenteParcelas
       ? buscarTodasLinhas(
           cliente
             .from("tarefas")
@@ -211,7 +240,9 @@ export async function consultarVinculosIfc(
             .order("id"),
         )
       : { data: [], error: null },
-    buscarTodasLinhas(aceites, 500),
+    validado.data.somenteParcelas
+      ? { data: [], error: null }
+      : buscarTodasLinhas(aceites, 500),
   ]);
   if (lotes.error && ["PGRST205", "42P01"].includes(lotes.error.code))
     return { erro: "Compartilhamento ainda não instalado.", local: true };

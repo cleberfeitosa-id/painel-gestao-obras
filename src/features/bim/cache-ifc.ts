@@ -2,7 +2,7 @@ import { hashIfc } from "@/features/bim/arquivo-ifc";
 import { desempacotarIfc, LIMITE_DERIVADO } from "@/features/bim/derivado-ifc";
 
 // Incrementar ao alterar o inventario, seu formato ou a conversao.
-const VERSAO = "inventario-2:fragments-3.6.2:web-ifc-0.0.81";
+const VERSAO = "inventario-5:fragments-3.6.2:web-ifc-0.0.81";
 const QUANTIDADE = 4;
 const VALIDADE = 60 * 60 * 1000;
 type Registro = {

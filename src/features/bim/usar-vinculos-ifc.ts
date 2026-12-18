@@ -12,6 +12,7 @@ type Filtros = {
   servico?: string;
   versao?: number;
   usuario?: string;
+  somenteParcelas?: boolean;
 };
 export function useVinculosIfc({
   obra,
@@ -21,6 +22,7 @@ export function useVinculosIfc({
   servico,
   versao,
   usuario,
+  somenteParcelas,
 }: Filtros) {
   const chave = JSON.stringify({
     obra,
@@ -30,6 +32,7 @@ export function useVinculosIfc({
     servico,
     versao,
     usuario,
+    somenteParcelas,
   });
   const [estado, definir] = useState<{
     chave: string;
@@ -49,6 +52,7 @@ export function useVinculosIfc({
         sha,
         servico,
         versao,
+        somenteParcelas,
       });
       if (n !== geracao.current) return;
       if ("erro" in resposta)
@@ -63,7 +67,17 @@ export function useVinculosIfc({
           erro: "Falha ao consultar vínculos. Atualize para tentar novamente.",
         });
     }
-  }, [chave, obra, orcamento, tarefa, sha, servico, versao, usuario]);
+  }, [
+    chave,
+    obra,
+    orcamento,
+    tarefa,
+    sha,
+    servico,
+    versao,
+    usuario,
+    somenteParcelas,
+  ]);
   useEffect(() => {
     const invalidar = () => {
       geracao.current++;

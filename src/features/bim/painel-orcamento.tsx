@@ -11,13 +11,15 @@ import {
   ArrowLeft,
   Search,
   Minimize2,
+  FileSpreadsheet,
 } from "lucide-react";
-import { consultarOrcamentoIfc } from "@/app/(protegido)/obras/[id]/bim/orcamento/acoes";
+import { useCatalogoIfc } from "@/features/bim/usar-catalogo-ifc";
 import { normalizar, type Elemento } from "@/features/bim/quantitativos";
 import {
   baixarMemorial,
   imprimirMemorial,
 } from "@/features/bim/exportar-memorial";
+import dynamic from "next/dynamic";
 import { GrupoOrcamento } from "@/features/bim/grupo-orcamento";
 import { usePublicacaoIfc } from "@/features/bim/usar-publicacao-ifc";
 import {
@@ -34,61 +36,43 @@ import {
   type Situacao,
 } from "@/features/bim/memorial-orcamento";
 
+const PainelComparativo = dynamic(
+  () => import("@/features/bim/painel-comparativo"),
+  { ssr: false, loading: () => <p role="status">Abrindo memória…</p> },
+);
+
 type Props = Omit<FonteMemorial, "recorte"> & {
   inicial?: string;
   tarefaCriada?: Retomada;
   escopo: string;
   itens: Elemento[];
-  selecao: boolean;
+  escopoPecas: string;
+  inventario: Elemento[];
+  plantas: {id:string;nome:string}[];
   apontado?: Elemento;
   voltarAoGrupo: () => void;
   minimizar: () => void;
   cobertura: string;
   localizar: (itens: Elemento[]) => void;
   fechar: () => void;
+  rever: () => void;
 };
 
 export default function PainelOrcamento(props: Props) {
   const [id, escolher] = useState(props.inicial);
-  const [consulta, atualizar] = useState(0);
-  const [dados, receber] = useState<CatalogoIfc | { erro: string }>();
-  const { obra, escopo } = props;
+  const { dados, recarregar } = useCatalogoIfc(props.obra.id, props.escopo, id);
   const rolagem = useRef<HTMLDivElement>(null);
   useEffect(() => {
     rolagem.current?.scrollTo(0, 0);
   }, [props.apontado]);
-  useEffect(() => {
-    let ativo = true;
-    consultarOrcamentoIfc(obra.id, id)
-      .then((r) => {
-        if (ativo)
-          receber(
-            "erro" in r || r.usuario + ":" + obra.id === escopo
-              ? r
-              : { erro: "Sessão alterada. Reabra a obra." },
-          );
-      })
-      .catch(() => {
-        if (ativo) receber({ erro: "Falha na comunicação. Tente novamente." });
-      });
-    return () => {
-      ativo = false;
-    };
-  }, [obra.id, escopo, id, consulta]);
   function carregar(novo?: string) {
-    receber(undefined);
     escolher(novo);
-    atualizar((n) => n + 1);
+    recarregar();
   }
   const catalogo = dados && "linhas" in dados ? dados : null;
   return (
     <aside aria-label="Orçamento IFC" className="consulta vidro orcamento-ifc">
       <header>
-        {props.selecao && (
-          <button aria-label="Voltar aos quantitativos" onClick={props.fechar}>
-            <ArrowLeft />
-          </button>
-        )}
         <h2>Orçamento e memorial</h2>
         <button
           title="Ver modelo inteiro"
@@ -110,6 +94,13 @@ export default function PainelOrcamento(props: Props) {
           <X />
         </button>
       </header>
+      <div className="contexto-orcamento">
+        <strong>
+          {props.escopoPecas} · {props.itens.length}{" "}
+          {props.itens.length === 1 ? "peça" : "peças"}
+        </strong>
+        <button onClick={props.rever}>Rever escopo</button>
+      </div>
       {!dados && (
         <p role="status" className="rolagem">
           Consultando linhas e composições da obra…
@@ -163,16 +154,15 @@ function recuperar(chave: string) {
 }
 
 function Revisao({ catalogo, ...props }: Props & { catalogo: CatalogoIfc }) {
-  const { itens, servico, localizar, selecao } = props;
+  const { itens, servico, localizar } = props;
   const chave = chaveRascunho(props, catalogo);
   const bases = useMemo(
     () => prepararParcelas(itens, servico, catalogo),
     [itens, servico, catalogo],
   );
   const temTomadas = bases.some((b) => b.regra === "tomada");
-  const [familia, filtrar] = useState(
-    temTomadas && !selecao ? "Tomadas" : "Todas",
-  );
+  const [comparar, abrirComparacao] = useState(false);
+  const [familia, filtrar] = useState("Todas");
   const [situacao, limitar] = useState<Situacao | "Todas">("Todas");
   const [busca, buscar] = useState("");
   const [limite, mostrar] = useState(12);
@@ -237,11 +227,17 @@ function Revisao({ catalogo, ...props }: Props & { catalogo: CatalogoIfc }) {
     servico,
     modelo: props.modelo,
     recorte: [
-      selecao ? "Seleção de " + itens.length + " peças" : "Modelo",
-      props.apontado ? "Peça #" + props.apontado.exp : familia,
-      props.apontado ? "" : situacao,
+      `${props.escopoPecas} · ${itens.length} ${itens.length === 1 ? "peça" : "peças"}`,
+      props.apontado
+        ? "Peça #" + props.apontado.exp
+        : familia === "Todas"
+          ? ""
+          : familia,
+      props.apontado || situacao === "Todas" ? "" : situacao,
       props.apontado ? "" : busca,
-      n + " peças",
+      n !== itens.length
+        ? `${n} ${n === 1 ? "peça filtrada" : "peças filtradas"}`
+        : "",
     ]
       .filter(Boolean)
       .join(" · "),
@@ -295,9 +291,7 @@ function Revisao({ catalogo, ...props }: Props & { catalogo: CatalogoIfc }) {
         </button>
       ) : (
         <div className="linha recorte-orc">
-          <b>
-            {selecao ? "Seleção" : "Modelo"} · {itens.length} peças
-          </b>
+          <b>Família IFC</b>
           <select
             aria-label="Família IFC"
             value={familia}
@@ -360,9 +354,8 @@ function Revisao({ catalogo, ...props }: Props & { catalogo: CatalogoIfc }) {
       </select>
       {equipe.dados ? (
         <div className="nota-orc">
-          <b>Compartilhado com a equipe.</b> Conferir, corrigir e excluir salva
-          na obra. Só tarefas concluídas sem reprovação projetam avanço. Sem
-          lançamento de medição.
+          <b>Conferir, corrigir ou excluir salva na obra.</b> Nenhuma dessas
+          ações lança medição.
           {!!locais.length && (
             <button
               disabled={equipe.gravando}
@@ -382,8 +375,7 @@ function Revisao({ catalogo, ...props }: Props & { catalogo: CatalogoIfc }) {
       <div role="status" aria-live="polite">
         {equipe.mensagem}
       </div>
-      <div className="linha exportar-orc">
-        <b>Memorial · {n}</b>
+      {(equipe.dados ? equipe.desfazer : anterior) && (
         <button
           aria-label="Desfazer última revisão"
           title="Desfazer última revisão"
@@ -399,29 +391,56 @@ function Revisao({ catalogo, ...props }: Props & { catalogo: CatalogoIfc }) {
             lembrar(undefined);
           }}
         >
-          <Undo2 />
+          <Undo2 /> Desfazer
         </button>
-        <button
-          disabled={!n || equipe.gravando}
-          onClick={() => baixarMemorial(fonte, catalogo, paraExportar())}
-        >
-          <Download />
-          CSV
-        </button>
-        <button
-          disabled={!n || equipe.gravando}
-          onClick={() =>
-            avisar(
-              imprimirMemorial(fonte, catalogo, paraExportar())
-                ? ""
-                : "Autorize a janela de impressão.",
-            )
-          }
-        >
-          <Printer />
-          Imprimir
-        </button>
-      </div>
+      )}
+      <button
+        className="vincular-orcamento"
+        disabled={equipe.gravando}
+        onClick={() => abrirComparacao(true)}
+      >
+        <FileSpreadsheet size={18} />
+        Memória de cálculo · Comparar por item
+      </button>
+      {comparar && (
+        <PainelComparativo
+          fonte={fonte}
+          catalogo={catalogo}
+          modelo={props.inventario}
+          plantas={props.plantas}
+          parcelas={grupos.flatMap((g) => g.parcelas)}
+          financeiro={equipe.dados?.financeiro === true}
+          fechar={() => abrirComparacao(false)}
+          localizar={localizar}
+        />
+      )}
+      <details className="saida-memorial">
+        <summary>
+          Detalhe por peça · {n} {n === 1 ? "peça" : "peças"} · CSV e impressão
+        </summary>
+        <div className="linha exportar-orc">
+          <button
+            disabled={!n || equipe.gravando}
+            onClick={() => baixarMemorial(fonte, catalogo, paraExportar())}
+          >
+            <Download />
+            CSV
+          </button>
+          <button
+            disabled={!n || equipe.gravando}
+            onClick={() =>
+              avisar(
+                imprimirMemorial(fonte, catalogo, paraExportar())
+                  ? ""
+                  : "Autorize a janela de impressão.",
+              )
+            }
+          >
+            <Printer />
+            Imprimir
+          </button>
+        </div>
+      </details>
       {(erro || estado.aviso) && <p role="alert">{erro || estado.aviso}</p>}
       {props.cobertura && <p role="status">{props.cobertura}</p>}
       {!n && (

@@ -1536,6 +1536,7 @@ export type Database = {
           titulo: string
         }
         Update: {
+          ancora_ifc?: Json | null
           aprovacao?: Database["public"]["Enums"]["aprovacao_tarefa"]
           atualizado_em?: string
           avaliado_em?: string | null
