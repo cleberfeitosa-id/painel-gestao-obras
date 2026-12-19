@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { insumos, tipicas } from "@/features/bim/tipicas";
 import type { Elemento } from "@/features/bim/quantitativos";
-import type { Servico } from "@/features/bim/execucao";
+
 import {
   consultasEletricas,
   type ConsultaEletrica,
@@ -35,8 +35,7 @@ export function PerguntasObra(p: {
   }, [p.itens, p.perfis]);
   const [aberto, abrir] = useState("");
   return (
-    <details className="perguntas-ifc">
-      <summary>Consultas típicas por disciplina</summary>
+    <div className="perguntas-ifc">
       {grupos.map(({ nome, perguntas, n }) => (
         <div key={nome}>
           <button
@@ -79,78 +78,16 @@ export function PerguntasObra(p: {
         Só aparecem perguntas com dados nesta revisão. Areia e cimento exigem os
         consumos do traço da obra. Armaduras exigem barras modeladas.
       </p>
-    </details>
+    </div>
   );
 }
-export function RegraQuantidade({
-  opcoes,
-  valor,
-  mudar,
-}: {
-  opcoes: Map<Servico, string>;
-  valor: Servico;
-  mudar: (s: Servico) => void;
-}) {
-  const [termo, buscar] = useState("");
-  const grupos = new Map<string, [Servico, string][]>();
-  for (const [s, n] of opcoes) {
-    if (
-      s !== valor &&
-      termo &&
-      !n.toLocaleLowerCase("pt-BR").includes(termo.toLocaleLowerCase("pt-BR"))
-    )
-      continue;
-    const grupo = !s.startsWith("campo:")
-      ? "Regras de obra"
-      : n.includes("m²")
-        ? "Áreas"
-        : n.includes("m³")
-          ? "Volumes"
-          : /\bm\b/.test(n)
-            ? "Comprimentos"
-            : "Outras propriedades";
-    if (!grupos.has(grupo)) grupos.set(grupo, []);
-    grupos.get(grupo)!.push([s, n]);
-  }
-  return (
-    <>
-      {opcoes.size > 12 && (
-        <input
-          aria-label="Pesquisar regra"
-          type="search"
-          placeholder="Procurar uma medida…"
-          value={termo}
-          onChange={(e) => buscar(e.target.value)}
-        />
-      )}
-      <select
-        aria-label="Cálculo do quantitativo"
-        value={valor}
-        onChange={(e) => {
-          mudar(e.target.value as Servico);
-          buscar("");
-        }}
-      >
-        {[...grupos].map(([g, op]) => (
-          <optgroup key={g} label={g}>
-            {op.map(([s, n]) => (
-              <option key={s} value={s}>
-                {n}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-    </>
-  );
-}
-
 const mostrar = (n: number) =>
   n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 export function EstimarInsumos(p: {
   total: number;
   area: boolean;
   parcial: boolean;
+  aberto?: boolean;
 }) {
   const [espessura, definir] = useState(""),
     [areia, mudarAreia] = useState(""),
@@ -159,7 +96,7 @@ export function EstimarInsumos(p: {
   const volume = p.area ? (p.total * ler(espessura)) / 100 : p.total;
   const r = insumos(volume, ler(areia), ler(cimento));
   return (
-    <details className="insumos-ifc">
+    <details className="insumos-ifc" open={p.aberto}>
       <summary>Estimar areia e cimento</summary>
       <p>
         Use apenas peças da mesma mistura. Informe os consumos por m³ de

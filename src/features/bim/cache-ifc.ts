@@ -1,8 +1,12 @@
 import { hashIfc } from "@/features/bim/arquivo-ifc";
-import { desempacotarIfc, LIMITE_DERIVADO } from "@/features/bim/derivado-ifc";
+import {
+  desempacotarIfc,
+  LIMITE_DERIVADO,
+  LIMITE_PEQUENO,
+} from "@/features/bim/derivado-ifc";
 
 // Incrementar ao alterar o inventario, seu formato ou a conversao.
-const VERSAO = "inventario-5:fragments-3.6.2:web-ifc-0.0.81";
+const VERSAO = "inventario-6:fragments-3.6.2:web-ifc-0.0.81";
 const QUANTIDADE = 4;
 const VALIDADE = 60 * 60 * 1000;
 type Registro = {
@@ -11,10 +15,14 @@ type Registro = {
   pacote: ArrayBuffer;
   iv?: Uint8Array<ArrayBuffer>;
 };
-type Cifrado = Required<Registro>;
+type Cifrado = Omit<Required<Registro>, "pacote"> & { pacote: ArrayBuffer | Blob };
 const memoria = new Map<string, Registro>();
 
 function memorizar(registro: Registro) {
+  // Uma unica entrada grande por aba; as outras continuam limitadas a 40 MiB.
+  if (registro.pacote.byteLength > LIMITE_PEQUENO)
+    for (const [id, anterior] of memoria)
+      if (anterior.pacote.byteLength > LIMITE_PEQUENO) memoria.delete(id);
   memoria.delete(registro.id);
   memoria.set(registro.id, registro);
   for (const [id, item] of memoria)
@@ -44,19 +52,39 @@ function disco(id: string, novo?: Cifrado) {
       try {
         const tx = banco.transaction("modelos", "readwrite");
         const tabela = tx.objectStore("modelos");
-        if (novo) tabela.put(novo);
+        if (novo) {
+          tabela.delete(id);
+          tabela.delete("g:" + id);
+          // Valores serializados grandes podem exceder o limite de uma mensagem
+          // do IndexedDB. O Blob cifrado e armazenado fora da mensagem.
+          tabela.put(novo);
+        }
         let mantidos = 0;
         let leitura: IDBRequest<Cifrado | undefined> | undefined;
         const cursor = tabela.index("criado").openKeyCursor(null, "prev");
         cursor.onsuccess = () => {
           const atual = cursor.result;
           if (!atual) return;
+          // O prefixo permite substituir o modelo grande sem carregar o anterior.
+          if (
+            novo?.id.startsWith("g:") &&
+            String(atual.primaryKey).startsWith("g:") &&
+            atual.primaryKey !== novo.id
+          ) {
+            tabela.delete(atual.primaryKey);
+            atual.continue();
+            return;
+          }
           if (
             ++mantidos > QUANTIDADE ||
             Number(atual.key) < Date.now() - VALIDADE
           )
             tabela.delete(atual.primaryKey);
-          else if (!novo && atual.primaryKey === id) leitura = tabela.get(id);
+          else if (
+            !novo &&
+            (atual.primaryKey === id || atual.primaryKey === "g:" + id)
+          )
+            leitura = tabela.get(atual.primaryKey);
           atual.continue();
         };
         tx.oncomplete = () => resolve(leitura?.result);
@@ -93,16 +121,15 @@ export async function lerCacheIfc(
     if (segredo) {
       const { id, aes, contexto } = await chave(escopo, hash, segredo);
       const registro = lerMemoria(id) ?? (await disco(id));
-      if (
-        !registro ||
-        !registro.iv ||
-        registro.pacote.byteLength > LIMITE_DERIVADO + 16
-      )
-        return;
+      if (!registro?.iv) return;
+      const conteudo = registro.pacote;
+      const tamanho =
+        conteudo instanceof Blob ? conteudo.size : conteudo.byteLength;
+      if (tamanho > LIMITE_DERIVADO + 16) return;
       const pacote = await crypto.subtle.decrypt(
         { name: "AES-GCM", iv: registro.iv, additionalData: contexto },
         aes,
-        registro.pacote,
+        conteudo instanceof Blob ? await conteudo.arrayBuffer() : conteudo,
       );
       return desempacotarIfc(pacote);
     }
@@ -134,7 +161,12 @@ export async function guardarCacheIfc(
       );
       const registro = { id, criado, iv, pacote: cifrado };
       try {
-        await disco(id, registro);
+        await disco(
+          id,
+          pacote.byteLength > LIMITE_PEQUENO
+            ? { ...registro, id: "g:" + id, pacote: new Blob([cifrado]) }
+            : registro,
+        );
         memoria.delete(id);
       } catch {
         // Mesmo sem quota, a aba pode reutilizar o pacote cifrado.

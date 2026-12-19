@@ -36,15 +36,10 @@ type Props = Base & {
 };
 
 export function PainelFrente(props: Props) {
-  const [aberto, abrir] = useState(false);
   return (
-    <details
-      className="frente-ifc"
-      onToggle={(e) => abrir(e.currentTarget.open)}
-    >
-      <summary>Planejar frente de serviço</summary>
-      {aberto && <Orcamentos {...props} />}
-    </details>
+    <div className="frente-ifc">
+      <Orcamentos {...props} />
+    </div>
   );
 }
 

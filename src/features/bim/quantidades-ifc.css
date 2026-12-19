@@ -1,0 +1,237 @@
+.inspecao-ifc .espaco-ifc .consulta.ex-painel {
+  .qt-resumo,
+  .qt-metadados,
+  .qt-fonte,
+  .qt-detalhe {
+    display: grid;
+    gap: 5px;
+    padding: 14px 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--ex-fraco);
+    border-bottom: 1px solid var(--ex-sep);
+    font-variant-numeric: tabular-nums;
+    b {
+      color: var(--ex-texto);
+    }
+  }
+  .qt-regra {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    text-align: left;
+    color: var(--ex-fraco);
+    width: 100%;
+    min-height: 50px;
+    gap: 8px;
+    padding: 0;
+    background: none;
+    font-size: 14px;
+    > span:first-child {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    > span:last-child {
+      display: flex;
+      align-items: center;
+      flex: none;
+      gap: 3px;
+      color: var(--ex-ativo);
+      font-size: 14px;
+    }
+    &:hover span:last-child {
+      text-decoration: underline;
+    }
+    svg {
+      width: 16px;
+      height: 16px;
+    }
+  }
+  .qt-regra strong,
+  .qt-metadados strong {
+    display: block;
+    margin-top: 4px;
+    font-size: 26px;
+    letter-spacing: -0.03em;
+    line-height: 1.2;
+    font-weight: 650;
+    color: var(--ex-texto);
+  }
+  .qt-execucao {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 7px;
+    margin-top: 4px;
+  }
+  .qt-aviso {
+    color: var(--alerta, #8c4c08);
+  }
+  .qt-exports,
+  .qt-acoes {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .qt-acoes {
+    justify-content: flex-start;
+    button {
+      min-height: 44px;
+    }
+  }
+  .qt-exports {
+    border-block: 1px solid var(--ex-sep);
+    padding: 10px 0;
+    span {
+      flex: 1;
+      min-width: 115px;
+      color: var(--ex-fraco);
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .qt-exportar {
+      white-space: nowrap;
+      color: white;
+      background: var(--ex-ativo);
+      min-height: 44px;
+      font-size: 14px;
+      gap: 5px;
+      padding: 8px 12px;
+      svg {
+        width: 16px;
+        height: 16px;
+      }
+    }
+  }
+  .qt-detalhe {
+    padding: 10px 12px 2px;
+    background: var(--ex-fundo);
+  }
+  .ex-linha[aria-expanded="true"] {
+    color: var(--ex-ativo);
+    > svg:last-child {
+      transform: rotate(180deg);
+    }
+  }
+  .qt-busca {
+    margin: 6px 0;
+    min-height: 44px;
+    gap: 7px;
+    input {
+      min-width: 0;
+      width: 100%;
+      min-height: 42px;
+      font-size: 14px;
+    }
+  }
+  .qt-conferir {
+    flex-direction: column;
+    align-items: stretch;
+    small {
+      font-size: 13px;
+      color: var(--ex-fraco);
+    }
+  }
+  .qt-contexto {
+    border-bottom: 1px solid var(--ex-sep);
+    padding-bottom: 12px;
+  }
+  .estatisticas-ifc {
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    gap: 6px;
+    background: none;
+    color: var(--ex-texto);
+    font-size: 14px;
+    header {
+      padding-top: 4px;
+      gap: 0;
+      small {
+        font-size: 13px;
+      }
+    }
+    header button,
+    select,
+    .texto,
+    .isolar-grupo {
+      min-height: 44px;
+    }
+    .numeros-ifc {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      font-size: 13px;
+      background: var(--ex-fundo);
+      padding: 12px;
+      gap: 12px;
+      border-radius: 8px;
+      b {
+        font-size: 15px;
+        color: var(--ex-texto);
+      }
+    }
+    p,
+    details {
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--ex-fraco);
+    }
+    .agrupar-ifc {
+      padding-top: 14px;
+      select {
+        font-size: 14px;
+      }
+    }
+    .texto {
+      font-size: 14px;
+      color: var(--ex-ativo);
+    }
+    .ex-linha {
+      padding: 8px 2px;
+      font-size: 14px;
+    }
+  }
+  .memoria-quantidade {
+    padding: 0;
+    margin: 14px 0 0;
+    border: none;
+    font-size: 14px;
+  }
+  :is(.estatisticas-ifc, .memoria-quantidade, .insumos-ifc) summary {
+    line-height: 20px;
+    min-height: 44px;
+    padding-block: 12px;
+  }
+  .ex-linha[disabled] {
+    cursor: default;
+    color: var(--ex-fraco);
+    opacity: 0.85;
+  }
+  &.qt-painel .ex-rodape button {
+    min-height: 44px;
+    white-space: normal;
+  }
+  @media (max-width: 850px) {
+    .qt-resumo {
+      padding: 10px 0;
+      gap: 3px;
+    }
+    .qt-busca input {
+      font-size: 16px;
+    }
+    .qt-regra strong,
+    .qt-metadados strong {
+      font-size: 23px;
+    }
+  }
+  @media (max-width: 365px) {
+    &.qt-painel .ex-rodape button {
+      padding: 6px 7px;
+    }
+    .qt-exportar {
+      width: 100%;
+    }
+  }
+}

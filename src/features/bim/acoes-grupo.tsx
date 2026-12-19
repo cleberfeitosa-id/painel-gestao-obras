@@ -1,4 +1,3 @@
-import { Layers3, ScanLine } from "lucide-react";
 import type { Elemento } from "@/features/bim/quantitativos";
 import type { Servico } from "@/features/bim/execucao";
 
@@ -36,31 +35,17 @@ export function BotaoIsolar({
   );
 }
 
-export function AcoesGrupo({
-  itens,
+export function AcoesIsolamento({
   controle,
   regra,
 }: {
-  itens: Elemento[];
   controle: ControleGrupo;
   regra: Servico;
 }) {
   const { isoladas } = controle;
   const n = isoladas?.length ?? 0;
-  const semGeometria = !itens.some((e) => e.id !== undefined);
   return (
     <div className="acoes-grupo-ifc">
-      <div>
-        <button
-          disabled={semGeometria}
-          onClick={() => controle.destacar(itens)}
-        >
-          <Layers3 /> Destacar
-        </button>
-        <button disabled={semGeometria} onClick={() => controle.isolar(itens)}>
-          <ScanLine /> Isolar grupo
-        </button>
-      </div>
       {isoladas && (
         <>
           <p role="status">

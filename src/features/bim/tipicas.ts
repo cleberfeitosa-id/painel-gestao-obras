@@ -89,6 +89,10 @@ export function tipicas(itens: Elemento[]) {
         if (c.unidade !== un) continue;
         const padrao =
           c.conjunto === "Qto_" + tipo + "BaseQuantities" && c.nome === qto;
+        const conectores =
+          tipo === "PipeSegment" &&
+          c.conjunto === "UFCA_MedidasGeometricas" &&
+          c.nome === "Comprimento entre conectores";
         const extrusao =
           tipo === "Pile" &&
           qto === "Length" &&
@@ -97,6 +101,7 @@ export function tipicas(itens: Elemento[]) {
         if (
           !padrao &&
           !extrusao &&
+          !conectores &&
           !(c.conjunto === "Cotas" && c.nome === cotas)
         )
           continue;
@@ -106,9 +111,11 @@ export function tipicas(itens: Elemento[]) {
         const fonte = fontes.get(id) ?? {
           rotulo: padrao
             ? qto
-            : extrusao
-              ? "extrusão modelada, não perfuração"
-              : "Cotas",
+            : conectores
+              ? "estimativa entre conectores, não comprimento de corte"
+              : extrusao
+                ? "extrusão modelada, não perfuração"
+                : "Cotas",
           n: 0,
         };
         fonte.n++;

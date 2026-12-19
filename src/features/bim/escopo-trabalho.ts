@@ -1,3 +1,5 @@
+import { rede } from "./rede-elemento";
+import { tubo } from "@/features/bim/tubos-dn";
 import { previsto, type Servico } from "@/features/bim/execucao";
 import type { Elemento } from "@/features/bim/quantitativos";
 import type { Escolhida } from "@/features/bim/selecao-integrada";
@@ -38,12 +40,27 @@ export function csvPecas(
   const texto = (v: string) =>
     '"' + (/^\s*[=+@-]/.test(v) ? "'" : "") + v.replaceAll('"', '""') + '"';
   return (
-    "\uFEFFRevisão;GlobalId;Elemento;Pavimento;Regra;Quantidade\r\n" +
+    "\uFEFFRevisão;GlobalId;Elemento;Pavimento;DN de referência;Fonte do DN;Tipo;Material;Sistema;Bitola comercial;Conferência;Regra;Quantidade\r\n" +
     itens
       .map((e) => {
         const q = previsto(e, servico);
+        const t = tubo(e),
+          r = rede(e);
         return (
-          [sha, e.guid, e.nome, e.nivel || e.local, regra]
+          [
+            sha,
+            e.guid,
+            e.nome,
+            e.nivel || e.local,
+            r.dns.length ? r.dn.slice(3) : "",
+            r.fonte,
+            e.tipo ?? "",
+            r.material,
+            r.sistema,
+            r.comercial,
+            t?.revisar ?? r.aviso,
+            regra,
+          ]
             .map(texto)
             .join(";") +
           ";" +

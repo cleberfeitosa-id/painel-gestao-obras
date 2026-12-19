@@ -49,6 +49,16 @@ try {
       const segredo = "a".repeat(64);
       const escopo = "usuario:obra";
       const hash = "b".repeat(64);
+      window.salvarGrande = async (h) => {
+        const bytes = new Uint8Array(140 * 1024 ** 2);
+        bytes.set([5, 8, 9]);
+        const grande = empacotarIfc({ dados: bytes, itens, meta });
+        await guardarCacheIfc(escopo, h, grande, segredo);
+      };
+      window.lerGrande = async (h) => {
+        const leitura = await lerCacheIfc(escopo, h, segredo);
+        return leitura && [leitura.dados.length, leitura.dados[0]];
+      };
       window.salvar = (h = hash) => guardarCacheIfc(escopo, h, pacote, segredo);
       window.ler = async (s = escopo, h = hash, k = segredo) => {
         const r = await lerCacheIfc(s, h, k);
@@ -134,6 +144,20 @@ try {
   assert.equal(
     await page.evaluate(async () => (await window.registros()).length),
     0,
+  );
+  await page.reload();
+  await inicializar();
+  await page.evaluate(() => window.salvarGrande("a".repeat(64)));
+  await page.reload();
+  await inicializar();
+  assert.deepEqual(
+    await page.evaluate(() => window.lerGrande("a".repeat(64))),
+    [140 * 1024 ** 2, 5],
+  );
+  await page.evaluate(() => window.salvarGrande("b".repeat(64)));
+  assert.equal(
+    await page.evaluate(() => window.lerGrande("a".repeat(64))),
+    undefined,
   );
   console.log(
     "OK · IndexedDB, recarga, escopo, chave, integridade, recuperação, limite e expiração",

@@ -1,0 +1,36 @@
+.consulta .ficha-dn {
+  margin: 10px 0;
+  border: 1px solid var(--ex-sep);
+  border-radius: 10px;
+  background: var(--ex-fundo);
+  color: var(--ex-texto);
+  overflow-wrap: anywhere;
+  padding: 12px;
+  display: grid;
+  gap: 9px;
+  font-size: 14px;
+}
+.consulta .ficha-dn p {
+  margin: 0;
+  line-height: 1.45;
+  color: var(--ex-fraco);
+  font-size: 13px;
+}
+.consulta .ficha-dn .alerta {
+  color: #864606;
+}
+.consulta .ficha-dn button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px;
+  border-radius: 7px;
+  background: white;
+  border: 1px solid var(--ex-sep);
+  color: var(--ex-ativo);
+  font-size: 13px;
+  cursor: pointer;
+}
+.consulta .ficha-dn button:hover {
+  background: var(--ex-fundo);
+}

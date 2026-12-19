@@ -210,6 +210,21 @@
   .controle-cena > button:first-child {
     border-right: 1px solid var(--linha);
   }
+  .controles-ifc:has(.menu-cena, .opcoes-vista[data-aberto="true"]) { z-index: 9; }
+  .menu-cena.menu-vista {
+    width: 304px;
+    .modo-cena { display: flex; gap: 2px; padding-bottom: 6px; }
+    .modo-cena button { flex: 1; padding: 5px 4px; font-size: 13px; justify-content: center; gap: 4px; min-height: 44px; }
+    @media(max-width: 355px) { .modo-cena svg { display: none; } }
+    > button, select, summary, input { min-height: 44px; }
+    .ajustes-vista {border-top: 1px solid var(--linha); margin-top: 4px;}
+    summary { display: flex; justify-content: space-between; align-items: center; cursor:pointer; padding:10px 12px; font-weight:600; }
+    summary::-webkit-details-marker { display:none; }
+    [open] summary svg {transform:rotate(180deg)}
+    .ajustes-vista > label:last-child {display:block;}
+    @media (min-width: 851px) {right:0;left:auto;}
+    @media (max-width: 850px) {position:fixed;top:124px;left:10px;right:auto;}
+  }
   .menu-cena {
     position: absolute;
     top: calc(100% + 8px);
@@ -218,6 +233,17 @@
     align-items: stretch;
     flex-direction: column;
     min-width: 248px;
+    .ajuste-cena, .legenda-redes span {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .ajuste-cena { justify-content: space-between; padding-block: 4px; }
+    .legenda-redes {
+      display: grid;
+      gap: 3px;
+      i { background: currentColor; width: 11px; height: 11px; border-radius: 3px; }
+    }
     max-width: calc(100vw - 24px);
     overflow: auto;
     max-height: calc(100dvh - 210px);
@@ -558,7 +584,7 @@
     .topo-ifc {
       padding: 0 9px;
       gap: 3px;
-      button:not(.contexto-ifc button),
+      button:not(.contexto-ifc button, .busca-global),
       a {
         min-width: 44px;
         min-height: 44px;

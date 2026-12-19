@@ -164,3 +164,30 @@ test("cancelamento e erro interrompem as partes pendentes", async () => {
     expect(abortadas).toBe(cancelar ? 3 : 2);
   }
 });
+
+test("reutiliza campos comuns no pacote e conserva os dados em cada leitura", () => {
+  const texto = "Ficha do fabricante".repeat(100);
+  const comum = { conjunto: "Tipo", nome: "Catálogo", valor: texto };
+  const itens = [1, 2, 3].map((exp) => ({
+    ...leitura.itens[0],
+    exp,
+    campos: [comum, { conjunto: "Instância", nome: "Número", valor: exp }],
+  }));
+  const pacote = empacotarIfc({ ...leitura, itens })!;
+  expect(new TextDecoder().decode(pacote).split(texto)).toHaveLength(2);
+  expect(desempacotarIfc(pacote).itens).toEqual(itens);
+});
+
+test("conserva apenas um pacote grande por aba sem expulsar um pequeno recente", async () => {
+  const grande = empacotarIfc({
+    ...leitura,
+    dados: new Uint8Array(40 * 1024 ** 2),
+  })!;
+  const escopo = "teste:grande";
+  await guardarCacheIfc(escopo, "pequeno", pacote);
+  await guardarCacheIfc(escopo, "anterior", grande);
+  await guardarCacheIfc(escopo, "atual", grande);
+  expect(await lerCacheIfc(escopo, "anterior")).toBeUndefined();
+  expect((await lerCacheIfc(escopo, "atual"))?.itens).toEqual(leitura.itens);
+  expect(await lerCacheIfc(escopo, "pequeno")).toEqual(leitura);
+});

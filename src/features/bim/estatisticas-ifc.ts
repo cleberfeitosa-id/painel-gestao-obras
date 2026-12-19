@@ -1,3 +1,4 @@
+import { rede } from "./rede-elemento";
 import {
   previsto,
   somasDaSelecao,
@@ -40,7 +41,7 @@ export function aditiva(c: Campo) {
     c.unidade === "m²" ||
     c.unidade === "un." ||
     (c.unidade === "m" &&
-      /^(length|comprimento|comprimento modelado|barlength|perimeter|perímetro)$/i.test(
+      /^(length|comprimento|comprimento modelado|comprimento entre conectores|barlength|perimeter|perímetro)$/i.test(
         c.nome,
       ))
   );
@@ -73,11 +74,15 @@ export function medidasOrdenadas(
 export type AgrupamentoIfc =
   | "tipo"
   | "bitola"
+  | "dn"
   | "material"
   | "pavimento"
   | "classe";
 function categorias(e: Elemento, grupo: AgrupamentoIfc) {
   switch (grupo) {
+    case "dn": {
+      return [rede(e).dn || "Outras peças"];
+    }
     case "bitola":
       return [
         e.classe === "IfcReinforcingBar" ? grupoArmadura(e) : "Outras peças",

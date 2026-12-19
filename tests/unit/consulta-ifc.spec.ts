@@ -279,3 +279,22 @@ test("eixo relativo segue o centro da caixa 3D e rejeita geometria incompatível
     eixosDoTrecho({ ...item, eixos: [[0, 0, 0, 0, 2, 0]] }, caixa),
   ).toHaveLength(0);
 });
+
+test("distingue metragem geométrica de tubulações do Qto e do diâmetro", () => {
+  const trecho = { ...item, classe: "IfcPipeSegment" };
+  const campo = {
+    conjunto: "UFCA_MedidasGeometricas",
+    nome: "Comprimento entre conectores",
+    unidade: "m",
+    valor: 3.25,
+  };
+  const diametro = { ...campo, nome: "Diâmetro externo estimado", valor: 0.075 };
+  const lista = tipicas([
+    { ...trecho, campos: [campo, diametro] },
+    { ...trecho, exp: 2, campos: [diametro] },
+  ]);
+  expect(lista.some((p) => p.servico === chaveCampo(diametro))).toBe(false);
+  const medida = lista.find((p) => p.servico === chaveCampo(campo));
+  expect(medida?.nome).toContain("estimativa entre conectores");
+  expect(medida?.nome).toContain("1/2");
+});

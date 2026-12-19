@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { VoltarModulo } from "@/components/obras/jornada";
 import {
   ArrowLeft,
@@ -30,6 +30,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import { redes, type Rede } from "@/features/bim/cores-modelo";
 import type { Modo } from "@/features/bim/navegacao";
 import type { Escolhida } from "@/features/bim/selecao-integrada";
 import { identificarElemento } from "@/features/bim/identificar-elemento";
@@ -90,6 +91,7 @@ const interacoes = [
   ["area", "Selecionar por área", SquareDashedMousePointer],
 ] as const;
 export function ComandosIfc(p: {
+  somenteModelo?: boolean;
   obra: { nome: string; id: string };
   arquivo: string;
   sha: string;
@@ -108,18 +110,32 @@ export function ComandosIfc(p: {
   orientar: (v: Orientacao) => void;
   restaurar?: () => void;
   capturando: boolean;
-  geral: () => void;
+  geral: (tudo: boolean) => void;
+  aparencia: { integral: boolean; colorir: boolean; redes: Rede[] };
+  configurar: (integral: boolean, colorir: boolean) => void;
   anterior: () => void;
   corte: number;
   recortar: (x: number) => void;
   interacao: Interacao;
   interagir: (i: Interacao) => void;
-  buscar: (q: string) => void;
   busca: string;
   limpa: () => void;
   atalhos: () => void;
 }) {
   const [menu, abrirMenu] = useState<"vista" | "interacao" | "vistas">();
+  const abrirPainel = p.abrir;
+  const iniciarBusca = useCallback(() => {
+    abrirMenu(undefined);
+    abrirPainel("consulta");
+    requestAnimationFrame(() => {
+      window.dispatchEvent(new Event("bim:buscar"));
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLInputElement>(".consulta .ex-buscar input")
+          ?.focus(),
+      );
+    });
+  }, [abrirPainel]);
   const raiz = useRef<HTMLDivElement>(null);
   useEffect(() => {
     function sair(e: PointerEvent) {
@@ -134,12 +150,7 @@ export function ComandosIfc(p: {
         )
       ) {
         e.preventDefault();
-        p.abrir("consulta");
-        requestAnimationFrame(() =>
-          document
-            .querySelector<HTMLInputElement>(".consulta .busca input")
-            ?.focus(),
-        );
+        iniciarBusca();
       }
     }
     document.addEventListener("pointerdown", sair);
@@ -148,7 +159,7 @@ export function ComandosIfc(p: {
       document.removeEventListener("pointerdown", sair);
       document.removeEventListener("keydown", tecla);
     };
-  }, [p]);
+  }, [iniciarBusca]);
   const nv = vistas.find(([v]) => v === p.vista)!;
   const pavimentos = new Set(
     p.grupo.map(({ item }) => item.nivel || item.local),
@@ -174,25 +185,29 @@ export function ComandosIfc(p: {
             {p.arquivo} · {p.sha.slice(0, 8)}
           </button>
         </div>
-        <label className="busca-global">
-          <Search />
-          <input
-            type="search"
-            aria-label="Buscar no modelo"
-            placeholder="Buscar peça, ambiente ou circuito"
-            value={p.busca}
-            onFocus={() => p.abrir("consulta")}
-            onChange={(e) => p.buscar(e.target.value)}
-          />
-          <kbd>/</kbd>
-        </label>
-        <button
-          className="busca-compacta"
-          aria-label="Explorar elementos"
-          onClick={() => p.abrir("consulta")}
-        >
-          <Search />
-        </button>
+        {p.painel !== "consulta" && (
+          <>
+            {" "}
+            <button
+              type="button"
+              className="busca-global"
+              aria-label="Buscar no modelo"
+              aria-keyshortcuts="/"
+              onClick={iniciarBusca}
+            >
+              <Search />
+              <span>{p.busca || "Buscar no modelo"}</span>
+              <kbd>/</kbd>
+            </button>
+            <button
+              className="busca-compacta"
+              aria-label="Explorar elementos"
+              onClick={iniciarBusca}
+            >
+              <Search />
+            </button>
+          </>
+        )}
         <button aria-label="Atalhos" onClick={p.atalhos}>
           <CircleHelp />
           <span>Atalhos</span>
@@ -203,7 +218,10 @@ export function ComandosIfc(p: {
         </button>
       </header>
       <div className="controles-ifc" ref={raiz}>
-        <div className="grupo-ifc vidro alternar-vistas">
+        <div
+          className="grupo-ifc vidro alternar-vistas"
+          hidden={p.somenteModelo}
+        >
           <button
             className="compacto"
             aria-expanded={menu === "vistas"}
@@ -298,21 +316,23 @@ export function ComandosIfc(p: {
             </div>
           )}
           {menu === "vista" && (
-            <div className="menu-cena vidro">
-              {modos.map(([m, t, I]) => (
-                <button
-                  disabled={p.vista !== "3d" && m !== "orbita"}
-                  aria-pressed={p.modo === m}
-                  key={m}
-                  onClick={() => {
-                    p.navegar(m);
-                    abrirMenu(undefined);
-                  }}
-                >
-                  <I />
-                  {t}
-                </button>
-              ))}
+            <div className="menu-cena vidro menu-vista">
+              <div role="group" aria-label="Navegação 3D" className="modo-cena">
+                {modos.map(([m, t, I]) => (
+                  <button
+                    disabled={p.vista !== "3d" && m !== "orbita"}
+                    aria-pressed={p.modo === m}
+                    key={m}
+                    onClick={() => {
+                      p.navegar(m);
+                      abrirMenu(undefined);
+                    }}
+                  >
+                    <I />
+                    {t}
+                  </button>
+                ))}
+              </div>
               <VistasModelo
                 orientar={(v) => {
                   p.orientar(v);
@@ -321,12 +341,21 @@ export function ComandosIfc(p: {
               />
               <button
                 onClick={() => {
-                  p.geral();
+                  p.geral(false);
                   abrirMenu(undefined);
                 }}
               >
                 <Scan />
                 Vista geral
+              </button>
+              <button
+                onClick={() => {
+                  p.geral(true);
+                  abrirMenu(undefined);
+                }}
+                title="Inclui peças distantes. Mantém os filtros ativos."
+              >
+                <Maximize /> Enquadrar tudo
               </button>
               <button
                 onClick={() => {
@@ -337,27 +366,71 @@ export function ComandosIfc(p: {
                 <Undo2 />
                 Vista anterior
               </button>
-              <label>
-                Corte horizontal ·{" "}
-                {p.corte === 100 ? "desligado" : p.corte + "%"}
-                <input
-                  aria-label="Corte horizontal"
-                  type="range"
-                  min={1}
-                  max={100}
-                  value={p.corte}
-                  onChange={(e) => p.recortar(+e.target.value)}
-                />
-              </label>
-              <button
-                onClick={() => {
-                  abrirMenu(undefined);
-                  p.abrir("consulta");
-                }}
-              >
-                <Search />
-                Explorar elementos
-              </button>
+              <details className="ajustes-vista">
+                <summary>
+                  Aparência e corte{p.corte !== 100 ? ` · ${p.corte}%` : ""}
+                  <ChevronDown aria-hidden />
+                </summary>
+                <label className="ajuste-cena">
+                  Detalhe
+                  <select
+                    aria-label="Detalhe"
+                    value={p.aparencia.integral ? "integral" : "leve"}
+                    onChange={(e) =>
+                      p.configurar(
+                        e.target.value === "integral",
+                        p.aparencia.colorir,
+                      )
+                    }
+                  >
+                    <option value="integral">Completo</option>
+                    <option value="leve">Automático</option>
+                  </select>
+                </label>
+                {p.aparencia.redes.length > 0 && (
+                  <>
+                    <label className="ajuste-cena">
+                      Cores
+                      <select
+                        aria-label="Cores"
+                        value={p.aparencia.colorir ? "redes" : "arquivo"}
+                        onChange={(e) =>
+                          p.configurar(
+                            p.aparencia.integral,
+                            e.target.value === "redes",
+                          )
+                        }
+                      >
+                        <option value="arquivo">Do arquivo</option>
+                        <option value="redes">Por rede</option>
+                      </select>
+                    </label>
+                    {p.aparencia.colorir && (
+                      <small className="legenda-redes">
+                        Redes inferidas pelo nome
+                        {p.aparencia.redes.map((k) => (
+                          <span key={k}>
+                            <i style={{ backgroundColor: redes[k].cor }} />
+                            {k} · {redes[k].nome}
+                          </span>
+                        ))}
+                      </small>
+                    )}
+                  </>
+                )}
+                <label>
+                  Corte horizontal ·{" "}
+                  {p.corte === 100 ? "desligado" : p.corte + "%"}
+                  <input
+                    aria-label="Corte horizontal"
+                    type="range"
+                    min={1}
+                    max={100}
+                    value={p.corte}
+                    onChange={(e) => p.recortar(+e.target.value)}
+                  />
+                </label>
+              </details>
             </div>
           )}
         </div>
@@ -378,7 +451,8 @@ export function ComandosIfc(p: {
           )}
         </div>
         {ferramentas.map(([k, t, I]) =>
-          k === "orcamento" && !p.gerir ? null : (
+          (k === "orcamento" && !p.gerir) ||
+          (p.somenteModelo && k !== "modelos" && k !== "quantidades") ? null : (
             <button
               key={k}
               aria-pressed={p.painel === k}

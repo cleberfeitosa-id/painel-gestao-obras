@@ -34,6 +34,7 @@ export function MemoriaQuantidade({
   valores,
   fonte,
   simulacao = false,
+  detalhada = false,
 }: {
   itens: Elemento[];
   regra: Servico;
@@ -44,12 +45,13 @@ export function MemoriaQuantidade({
   valores: ReadonlyMap<string, number>;
   fonte: string;
   simulacao?: boolean;
+  detalhada?: boolean;
 }) {
-  const [aberta, abrir] = useState(false);
+  const [aberta, abrir] = useState(detalhada);
   const [limite, limitar] = useState(12);
   const formula =
     regra === "elemento"
-      ? `${itens.length} × 1 ${unidade} por peça`
+      ? `${numero(itens.length)} × 1 ${unidade} por peça`
       : regra === "reboco"
         ? "Soma de área da parede × camadas de reboco"
         : regra === "caixa42"
@@ -62,10 +64,11 @@ export function MemoriaQuantidade({
         {escopo} · {formula}
       </b>
       <span>
-        {total.medidos} de {itens.length} com medida · {total.informados} com{" "}
+        {numero(total.medidos)} de {numero(itens.length)} com medida ·{" "}
+        {numero(total.informados)} com{" "}
         {simulacao ? "registro local" : "execução informada"}
       </span>
-      <details onToggle={(e) => abrir(e.currentTarget.open)}>
+      <details open={aberta} onToggle={(e) => abrir(e.currentTarget.open)}>
         <summary>Como chegamos aos totais?</summary>
         <p>
           <b>Projeto.</b>{" "}

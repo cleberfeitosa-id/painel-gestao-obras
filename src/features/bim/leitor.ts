@@ -27,7 +27,18 @@ self.onmessage = async ({
       path: self.location.origin + "/ifc-v1/",
       absolute: true,
     };
-    const dados = new Uint8Array(await conversor.process({ bytes }));
+    // Fragments usa zlib. Evitar a compressao JS de centenas de MB no worker.
+    const nativo = typeof CompressionStream !== "undefined";
+    const bruto = await conversor.process({ bytes, raw: nativo });
+    const dados = nativo
+      ? new Uint8Array(
+          await new Response(
+            new Response(bruto as Uint8Array<ArrayBuffer>).body!.pipeThrough(
+              new CompressionStream("deflate"),
+            ),
+          ).arrayBuffer(),
+        )
+      : new Uint8Array(bruto);
     let pacote: ArrayBuffer | undefined;
     try {
       pacote = empacotarIfc({ dados, itens, meta });

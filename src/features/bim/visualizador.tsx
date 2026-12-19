@@ -3,6 +3,16 @@
 import "./planta-ifc.css";
 import "./espaco-ifc.css";
 
+import {
+  ajustarEnquadramento,
+  nucleoDaObra,
+} from "@/features/bim/enquadramento";
+import {
+  gruposPorRede,
+  semEstilo,
+  type Rede,
+} from "@/features/bim/cores-modelo";
+import { prepararPaleta } from "@/features/bim/paleta-redes";
 import { prepararSnap } from "@/features/bim/captura-ifc";
 import {
   foraDaVista,
@@ -78,6 +88,7 @@ const PainelOrcamento = dynamic(
 );
 
 export default function Visualizador({
+  somenteModelo,
   arquivos,
   compatibilizar,
   equipe = [],
@@ -88,6 +99,7 @@ export default function Visualizador({
   arquivo,
   escopo,
 }: {
+  somenteModelo?: boolean;
   arquivos: React.ReactNode;
   compatibilizar: (sha: string) => React.ReactNode;
   equipe?: EquipeIfc;
@@ -125,7 +137,14 @@ export default function Visualizador({
   const [corte, recortar] = useState(100);
   const [expandido, expandir] = useState(false);
   const arrastePainel = useRef<number | null>(null);
+  const [aparencia, mostrarAparencia] = useState({
+    integral: true,
+    colorir: false,
+    redes: [] as Rede[],
+  });
   const comandos = useRef<{
+    enquadrar: (tudo: boolean) => void;
+    aparencia: (integral: boolean, colorir: boolean) => void;
     paraIsolar: (itens: Elemento[]) => Set<number>;
     alterarVista: (r: Partial<RecorteCena>) => void;
     lembrar: () => void;
@@ -316,12 +335,14 @@ export default function Visualizador({
       const cena = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 1000);
       const controles = new OrbitControls(camera, renderer.domElement);
+      controles.zoomToCursor = true;
       const luz = new THREE.DirectionalLight(0xffffff, 2);
       luz.position.set(4, 8, 2);
       cena.add(luz, new THREE.AmbientLight(0xffffff, 1.5));
       const motor = new FragmentsModels("/ifc-v1/worker.min.mjs", {
         maxWorkers: 2,
       });
+      let paleta: Awaited<ReturnType<typeof prepararPaleta>>;
       // Prioridade de profundidade estavel para materiais coplanares.
       motor.models.materials.list.onItemSet.add(({ value }) => {
         if (
@@ -329,6 +350,7 @@ export default function Visualizador({
           value.polygonOffset
         )
           return;
+        paleta?.instalar(value);
         const rgb = value.color.getHex();
         value.polygonOffset = true;
         value.polygonOffsetUnits =
@@ -342,11 +364,24 @@ export default function Visualizador({
       }
       let pendente = Promise.resolve();
       let camada: ReturnType<typeof camadaEletrica> | undefined;
+      let redesenhar = true;
+      let prontoParaAtualizar = false;
+      let integral = true;
       const atualizar = () => {
-        if (!signal.aborted)
-          void acompanhar(motor.update(true)).catch(() => {
+        redesenhar = true;
+        if (signal.aborted || !prontoParaAtualizar) return;
+        void acompanhar(motor.update(true))
+          .then(() => {
+            redesenhar = true;
+          })
+          .catch(() => {
             if (!signal.aborted) avisar("Falha ao atualizar a câmera.");
           });
+      };
+      let reajustar: (() => void) | undefined;
+      const moverCamera = () => {
+        reajustar = undefined;
+        atualizar();
       };
       const tamanho = new ResizeObserver(() => {
         const { clientWidth: w, clientHeight: h } = alvo;
@@ -354,16 +389,19 @@ export default function Visualizador({
         renderer.setSize(w, h);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
+        reajustar?.();
         atualizar();
       });
       limpar = () => {
         camada?.destruir();
         camada = undefined;
         tamanho.disconnect();
-        controles.removeEventListener("change", atualizar);
+        controles.removeEventListener("change", moverCamera);
         controles.dispose();
         renderer.setAnimationLoop(null);
         renderer.domElement.remove();
+        paleta?.dispose();
+        paleta = undefined;
         renderer.dispose();
         renderer.forceContextLoss();
         void Promise.allSettled([inicializacao, pendente, ...operacoes]).then(
@@ -376,17 +414,39 @@ export default function Visualizador({
       });
       signal.throwIfAborted();
       if (modelo.box.isEmpty()) throw new Error("Geometria vazia");
-      modelo.box.getCenter(controles.target);
       const raio = modelo.box.getSize(new THREE.Vector3()).length();
-      camera.position
-        .copy(controles.target)
-        .addScaledVector(new THREE.Vector3(0.8, 0.7, 1), raio);
-      controles.update();
+      const geometria = new Set(await modelo.getItemsIdsWithGeometry());
+      const [caixas, materiais] = await Promise.all([
+        modelo.getBoxes([...geometria]),
+        modelo.getMaterials(),
+        modelo.setLodMode(LodMode.ALL_VISIBLE),
+      ]);
+      signal.throwIfAborted();
+      const principal = nucleoDaObra(caixas);
+      const inicioVista = new THREE.Vector3(0.52, 0.55, 1);
+      const enquadrar = (lista: THREE.Box3[], direcao: THREE.Vector3) => {
+        const ajustar = () => {
+          const { posicao, alvo: centro } = ajustarEnquadramento(
+            lista,
+            direcao,
+            camera.fov,
+            camera.aspect,
+          );
+          camera.position.copy(posicao);
+          controles.target.copy(centro);
+          controles.update();
+          reajustar = ajustar;
+        };
+        ajustar();
+      };
+      camera.aspect = (alvo.clientWidth || 1) / (alvo.clientHeight || 1);
+      camera.updateProjectionMatrix();
+      enquadrar(principal.length ? principal : [modelo.box], inicioVista);
       modelo.useCamera(camera);
       cena.add(modelo.object);
       alvo.append(renderer.domElement);
       tamanho.observe(alvo);
-      controles.addEventListener("change", atualizar);
+      controles.addEventListener("change", moverCamera);
       const mover = navegacao(
         camera,
         controles,
@@ -414,7 +474,18 @@ export default function Visualizador({
       let fora: ReadonlySet<number> = new Set();
       let aplicado: ReadonlySet<number> = fora;
       let enquadramento = 0;
+      let colorir = false;
+      let destaquesAtuais: Parameters<typeof acao.current> = [[]];
       comandos.current = {
+        enquadrar: (tudo) =>
+          orientar("Isométrica", tudo ? "tudo" : "principal"),
+        aparencia(detalhe, paleta) {
+          integral = detalhe;
+          colorir = paleta;
+          mostrarAparencia((antes) => ({ ...antes, integral, colorir }));
+          const [grupo, , cores, opcoes] = destaquesAtuais;
+          acao.current(grupo, false, cores, opcoes);
+        },
         paraIsolar: (lista) =>
           idsParaIsolar(lista, geometria, porId, recorteCena),
         alterarVista(patch) {
@@ -495,7 +566,12 @@ export default function Visualizador({
           camera.far = Math.max(1000, perto * 5 + raio * 2);
           camera.updateProjectionMatrix();
         }
-        renderer.render(cena, camera);
+        // A geometria completa e cara. Sem movimento ou mudanca de materiais,
+        // manter o frame ja exibido em vez de redesenhar a obra continuamente.
+        if (redesenhar && prontoParaAtualizar) {
+          renderer.render(cena, camera);
+          redesenhar = false;
+        }
         camada?.atualizar(tempo);
       });
       if (!inventario.length) {
@@ -556,7 +632,6 @@ export default function Visualizador({
       const elementos = inventario.sort((a, b) =>
         a.nome.localeCompare(b.nome, "pt-BR"),
       );
-      const geometria = new Set(await modelo.getItemsIdsWithGeometry());
       const pendencias = elementos.filter(
         (e) => e.colide || e.id === undefined || !geometria.has(e.id),
       );
@@ -605,7 +680,54 @@ export default function Visualizador({
         semGeometria,
         avisos,
       });
-      let completo = false;
+      const lotes = gruposPorRede(porId.values());
+      // Alguns exportadores descrevem as bases como planos genericos. Nao
+      // alterar visibilidade, classe, selecao ou quantitativos dessas pecas.
+      const contexto: number[] = [];
+      if (lotes.size) {
+        let indice = 0;
+        for (const id of geometria) {
+          const b = caixas[indice++];
+          const classe = porId.get(id)?.classe;
+          if (!classe || !b || b.isEmpty()) continue;
+          const base =
+            /^(IfcCovering|IfcBuildingElementProxy)$/i.test(classe) &&
+            (b.max.x - b.min.x) * (b.max.z - b.min.z) > 55 &&
+            b.max.y - b.min.y < 1.5;
+          if (base || /^(IfcSlab|IfcWall|IfcWallStandardCase)$/i.test(classe))
+            contexto.push(id);
+        }
+      }
+      const paletaInicial = await prepararPaleta(modelo, lotes);
+      if (signal.aborted) {
+        paletaInicial?.dispose();
+        return;
+      }
+      paleta = paletaInicial;
+      if (paleta)
+        for (const material of motor.models.materials.list.values()) {
+          if (material instanceof THREE.MeshLambertMaterial)
+            paleta.instalar(material);
+        }
+      colorir = !!paleta && semEstilo(materiais);
+      mostrarAparencia({
+        integral,
+        colorir,
+        redes: paleta ? [...lotes.keys()].sort() : [],
+      });
+      let completo = true;
+      let destaquePersonalizado = false;
+      async function aplicarPaleta(comSelecao: boolean) {
+        if (destaquePersonalizado) {
+          await modelo.resetHighlight();
+          destaquePersonalizado = false;
+        }
+        if (paleta) paleta.ativa.value = colorir;
+        if (!comSelecao && colorir && contexto.length)
+          await modelo.setGhostItems(contexto);
+      }
+      await aplicarPaleta(false);
+      signal.throwIfAborted();
       const dom = renderer.domElement;
       const snap = prepararSnap(
         modelo,
@@ -617,6 +739,7 @@ export default function Visualizador({
         acompanhar,
       );
       acao.current = (grupo, foco = false, cores = new Map(), opcoes) => {
+        destaquesAtuais = [grupo, false, cores, opcoes];
         clique++;
         if (foco) {
           ++enquadramento;
@@ -651,7 +774,7 @@ export default function Visualizador({
             if (signal.aborted || versao !== pedido) return;
             camada?.limpar();
             modelo.clearGhost();
-            await modelo.resetHighlight();
+            await aplicarPaleta(ids.length > 0);
             if (aplicado !== excluidos) {
               const exibir = [...aplicado].filter((id) => !excluidos.has(id));
               const esconder = [...excluidos].filter((id) => !aplicado.has(id));
@@ -659,12 +782,12 @@ export default function Visualizador({
               if (esconder.length) await modelo.setVisible(esconder, false);
               aplicado = excluidos;
             }
-            const integral = ids.length > 0 || !!excluidos.size;
-            if (completo !== integral) {
+            const manterPecas = integral || ids.length > 0 || !!excluidos.size;
+            if (completo !== manterPecas) {
               await modelo.setLodMode(
-                integral ? LodMode.ALL_VISIBLE : LodMode.DEFAULT,
+                manterPecas ? LodMode.ALL_VISIBLE : LodMode.DEFAULT,
               );
-              completo = integral;
+              completo = manterPecas;
             }
             if (ids.length && !signal.aborted && pedido === versao) {
               await modelo.setGhostItems(opcoes?.fios ? [] : ids, true);
@@ -673,6 +796,7 @@ export default function Visualizador({
               for (const [cor, lote] of porCor) {
                 if (signal.aborted || pedido !== versao) return;
                 if (opcoes?.fios) continue;
+                destaquePersonalizado = true;
                 await modelo.highlight(lote, {
                   color: new THREE.Color(cor),
                   renderedFaces: RenderedFaces.TWO,
@@ -686,35 +810,10 @@ export default function Visualizador({
             if (ids.length && !signal.aborted && foco) {
               const caixas = await modelo.getBoxes(ids);
               if (signal.aborted || pedido !== versao) return;
-              {
-                const caixa = caixas.reduce(
-                  (acc, c) => acc.union(c),
-                  new THREE.Box3(),
-                );
-                if (!caixa.isEmpty() && !signal.aborted && pedido === versao) {
-                  mover.definir("orbita");
-                  caixa.getCenter(controles.target);
-                  camera.position
-                    .copy(controles.target)
-                    .addScaledVector(
-                      new THREE.Vector3(0.8, 0.6, 1),
-                      Math.max(
-                        0.6,
-                        caixa.getSize(new THREE.Vector3()).length(),
-                      ),
-                    );
-                  if (ids.length > 1) {
-                    const distancia =
-                      ((caixa.getSize(new THREE.Vector3()).length() * 0.56) /
-                        Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) *
-                      Math.max(1, 1 / camera.aspect);
-                    camera.position
-                      .sub(controles.target)
-                      .setLength(Math.max(0.6, distancia))
-                      .add(controles.target);
-                  }
-                  controles.update();
-                }
+              const visiveis = caixas.filter((c) => !c.isEmpty());
+              if (visiveis.length) {
+                mover.definir("orbita");
+                enquadrar(visiveis, inicioVista);
               }
             }
             if (opcoes && camada && !signal.aborted && pedido === versao) {
@@ -728,7 +827,10 @@ export default function Visualizador({
                 setPercurso(nota.percurso);
               }
             }
-            if (!signal.aborted) await motor.update(true);
+            if (!signal.aborted) {
+              await motor.update(true);
+              redesenhar = true;
+            }
             if (!signal.aborted && pedido === versao && grupo.length) {
               const n = ids.length;
               registrar(
@@ -749,7 +851,7 @@ export default function Visualizador({
             }
           });
       };
-      function orientar(vista: Orientacao) {
+      function orientar(vista: Orientacao, modo?: "principal" | "tudo") {
         lembrar();
         const pedido = ++enquadramento;
         const ids = fora.size
@@ -762,24 +864,21 @@ export default function Visualizador({
           return;
         }
         void acompanhar(
-          ids ? modelo.getMergedBox(ids) : Promise.resolve(modelo.box),
+          ids
+            ? modelo.getBoxes(ids)
+            : Promise.resolve(modo === "tudo" ? caixas : principal),
         )
-          .then((caixa) => {
-            if (signal.aborted || pedido !== enquadramento || caixa.isEmpty())
-              return;
+          .then((lista) => {
+            if (signal.aborted || pedido !== enquadramento) return;
+            const utilizaveis = lista.filter((b) => !b.isEmpty());
+            if (!utilizaveis.length) return;
             mover.definir("orbita");
-            const direcao = new THREE.Vector3(
-              ...orientacoes[vista],
-            ).normalize();
-            caixa.getCenter(controles.target);
-            const distancia =
-              ((caixa.getSize(new THREE.Vector3()).length() * 0.56) /
-                Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) *
-              Math.max(1, 1 / camera.aspect);
-            camera.position
-              .copy(controles.target)
-              .addScaledVector(direcao, Math.max(0.6, distancia));
-            controles.update();
+            const direcao = modo
+              ? inicioVista
+              : new THREE.Vector3(...orientacoes[vista]);
+            const enquadradas =
+              ids && modo !== "tudo" ? nucleoDaObra(utilizaveis) : utilizaveis;
+            enquadrar(enquadradas, direcao);
             atualizar();
             snap.limpar();
             if (captura.current?.ponto) dom.style.cursor = "crosshair";
@@ -962,7 +1061,10 @@ export default function Visualizador({
         },
         { signal },
       );
+      mostrar("Montando geometria completa…");
       await motor.update(true);
+      prontoParaAtualizar = true;
+      redesenhar = true;
       if (!signal.aborted) {
         mostrar(
           "Modelo aberto · " +
@@ -1198,6 +1300,7 @@ export default function Visualizador({
       {pronto && !livre && (
         <>
           <ComandosIfc
+            somenteModelo={somenteModelo}
             obra={obra}
             arquivo={arquivo.name}
             sha={sha}
@@ -1222,10 +1325,11 @@ export default function Visualizador({
             modo={modo}
             navegar={(m) => nav.current?.definir(m)}
             orientar={(v) => ambiente?.orientar(v)}
-            geral={() => {
-              comandos.current?.lembrar();
-              nav.current?.geral();
-            }}
+            geral={(tudo) => comandos.current?.enquadrar(tudo)}
+            aparencia={aparencia}
+            configurar={(detalhe, paleta) =>
+              comandos.current?.aparencia(detalhe, paleta)
+            }
             anterior={() => comandos.current?.anterior()}
             corte={corte}
             recortar={(n) => {
@@ -1235,7 +1339,6 @@ export default function Visualizador({
             interacao={interacao}
             interagir={mudarInteracao}
             busca={busca}
-            buscar={buscar}
             limpa={() => {
               explicar(false);
               ocultar(true);
@@ -1387,7 +1490,7 @@ export default function Visualizador({
       {pronto && podeOrcar && recorte && (
         <div hidden={livre || recolhido}>
           <PainelOrcamento
-            plantas={plantas??[]}
+            plantas={plantas ?? []}
             obra={obra}
             escopo={escopo}
             tarefaCriada={tarefa}

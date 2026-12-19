@@ -1,0 +1,476 @@
+/* Uma área de rolagem, busca fixa e ações apenas para o resultado. */
+.inspecao-ifc .espaco-ifc {
+  .topo-ifc button.busca-global {
+    justify-content: flex-start;
+    font-weight: 500;
+    min-height: 44px;
+    cursor: text;
+    span {
+      flex: 1;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      text-align: left;
+    }
+    kbd {
+      font: 500 12px/20px system-ui;
+    }
+  }
+  @media (max-width: 850px) {
+    .topo-ifc button.busca-global {
+      display: none;
+    }
+  }
+  .consulta.ex-painel {
+    --ex-sep: var(--linha, #dbe5e8);
+    --ex-texto: var(--tinta, #173344);
+    --ex-fraco: #4d6571;
+    --ex-ativo: var(--teal, #00766b);
+    --ex-fundo: var(--claro, #edf7f5);
+    font-size: 14px;
+    :where(button, select, input):focus-visible {
+      outline: 2px solid var(--ex-ativo);
+      outline-offset: -2px;
+    }
+    .ex-topo {
+      gap: 0;
+      min-height: 56px;
+      padding-block: 6px;
+      padding-right: 8px;
+      border-color: var(--ex-sep);
+      h2 {
+        margin: 0;
+        font-size: 17px;
+        line-height: 1.22;
+        letter-spacing: -0.025em;
+        overflow-wrap: anywhere;
+        min-width: 0;
+      }
+      h2:focus {
+        outline: none;
+      }
+      button {
+        min-height: 44px;
+        min-width: 44px;
+        padding: 8px;
+        color: var(--ex-fraco);
+      }
+      button:first-child {
+        margin-left: -10px;
+        margin-right: 2px;
+      }
+      svg {
+        width: 20px;
+        height: 20px;
+      }
+    }
+    .ex-rolagem {
+      min-height: 0;
+      flex: 1;
+      padding: 0 16px 20px;
+      scroll-padding-block: 8px;
+    }
+    .ex-buscar {
+      flex: none;
+      display: flex;
+      gap: 8px;
+      padding: 12px 16px 4px;
+    }
+    :is(.ex-buscar, .ex-escolhas) .busca {
+      min-width: 0;
+      min-height: 44px;
+      flex: 1;
+      padding: 0 10px;
+      margin: 0;
+      gap: 7px;
+      input {
+        color: var(--ex-texto);
+        min-width: 0;
+        min-height: 42px;
+        outline: none;
+        font-size: 14px;
+      }
+      input::placeholder {
+        color: var(--ex-fraco);
+        opacity: 1;
+      }
+      svg {
+        width: 17px;
+        height: 17px;
+        color: var(--ex-fraco);
+        flex: none;
+      }
+      &:focus-within {
+        box-shadow: inset 0 0 0 1px var(--ex-ativo);
+        border-color: var(--ex-ativo);
+      }
+    }
+    .ex-filtrar,
+    .ex-rodape button {
+      border: 1px solid #c7d5d9;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ex-texto);
+      flex: none;
+      min-height: 44px;
+      min-width: 44px;
+      gap: 6px;
+      padding: 8px 12px;
+      box-shadow: none;
+      svg {
+        width: 17px;
+        height: 17px;
+      }
+    }
+    .ex-filtrar:has(b) {
+      background: var(--ex-fundo);
+      border-color: var(--ex-ativo);
+      color: var(--ex-ativo);
+    }
+    .ex-filtrar b {
+      font-variant-numeric: tabular-nums;
+    }
+    .ex-contagem {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      min-height: 53px;
+      border-bottom: 1px solid var(--ex-sep);
+      padding-block: 4px;
+      b {
+        font-size: 15px;
+        letter-spacing: -0.018em;
+        font-weight: 650;
+      }
+      small {
+        display: block;
+        font-size: 13px;
+        color: var(--ex-fraco);
+        font-weight: 500;
+      }
+      label {
+        position: relative;
+        color: var(--ex-fraco);
+        flex-shrink: 0;
+      }
+      label svg {
+        position: absolute;
+        right: 4px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 16px;
+        height: 16px;
+        pointer-events: none;
+      }
+      select {
+        appearance: none;
+        cursor: pointer;
+        display: block;
+        width: auto;
+        max-width: 122px;
+        field-sizing: content;
+        text-align: right;
+        background: transparent;
+        border: none;
+        margin: 0;
+        min-height: 44px;
+        font-size: 14px;
+        font-weight: 550;
+        padding: 0 24px 0 7px;
+      }
+      select:hover {
+        background: var(--ex-fundo);
+      }
+    }
+    .ex-itens {
+      padding: 0;
+      margin: 0;
+      list-style: none;
+    }
+    .ex-ativos {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 5px;
+      margin-top: 5px;
+    }
+    .ex-ativos button {
+      display: inline-flex;
+      max-width: 100%;
+      padding: 0 10px;
+      gap: 5px;
+      min-height: 44px;
+      border-radius: 13px;
+      background: linear-gradient(
+        transparent 5px,
+        var(--ex-fundo) 5px calc(100% - 5px),
+        transparent calc(100% - 5px)
+      );
+      color: var(--ex-ativo);
+      font-size: 13px;
+      &:hover {
+        background: var(--ex-fundo);
+      }
+      &.ex-limpar {
+        background: none;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      span {
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      svg {
+        flex: none;
+        height: 14px;
+        width: 14px;
+      }
+    }
+    .ex-linha,
+    .ex-acesso {
+      flex-wrap: nowrap;
+      width: 100%;
+      display: flex;
+      min-height: 51px;
+      gap: 11px;
+      justify-content: flex-start;
+      align-items: center;
+      text-align: left;
+      padding: 10px 3px;
+      border-radius: 0;
+      border-bottom: 1px solid var(--ex-sep);
+      font-weight: 550;
+      line-height: 1.38;
+      > svg {
+        flex: none;
+        width: 18px;
+        height: 18px;
+        color: var(--ex-ativo);
+      }
+      > svg:last-child {
+        margin-left: auto;
+        width: 16px;
+        height: 16px;
+        color: var(--ex-fraco);
+      }
+      > span:first-of-type {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      > b {
+        font-size: 14px;
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+        color: var(--ex-fraco);
+      }
+      small {
+        display: block;
+        font-size: 13px;
+        margin-top: 3px;
+        color: var(--ex-fraco);
+        font-weight: 400;
+      }
+      &:hover,
+      &[aria-pressed="true"] {
+        background-color: var(--ex-fundo);
+        color: var(--ex-ativo);
+      }
+      .ex-caixa {
+        height: 17px;
+        width: 17px;
+        flex: none;
+        border-radius: 4px;
+        border: 1px solid var(--ex-fraco);
+      }
+    }
+    .ex-acesso {
+      color: var(--ex-ativo);
+      font-size: 14px;
+      min-height: 46px;
+    }
+    .ex-secao {
+      margin: 0;
+      padding: 0;
+    }
+    .ex-secao h3 {
+      margin: 20px 0 3px;
+      color: var(--ex-fraco);
+      letter-spacing: 0.045em;
+      font-weight: 650;
+      font-size: 12px;
+      text-transform: uppercase;
+    }
+    .ex-vazio {
+      padding: 30px 8px;
+      text-align: center;
+      color: var(--ex-fraco);
+      h3 {
+        color: var(--ex-texto);
+        font-size: 16px;
+      }
+      p {
+        margin: 6px 0;
+      }
+    }
+    .ex-link {
+      font-size: 14px;
+      min-height: 44px;
+      color: var(--ex-ativo);
+      padding-inline: 6px;
+      svg {
+        height: 17px;
+        width: 17px;
+      }
+    }
+    .ex-nota {
+      font-size: 13px;
+      line-height: 1.5;
+      margin: 12px 0;
+      color: var(--ex-fraco);
+    }
+    .ex-isolado {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 0;
+    }
+    .ex-escolhas .busca {
+      margin-top: 12px;
+    }
+    .ex-rodape {
+      display: flex;
+      gap: 8px;
+      flex: none;
+      align-items: center;
+      background: white;
+      padding: 10px 16px;
+      border-top: 1px solid var(--ex-sep);
+    }
+    .ex-rodape button.ex-principal {
+      flex: 1 1 auto;
+      background: var(--ex-ativo);
+      border-color: var(--ex-ativo);
+      color: white;
+      &:hover {
+        background: #07594f;
+      }
+    }
+    .ex-rolagem :is(.lista-dn, .ficha-dn, .acoes-peca) button,
+    .ex-rolagem .adicionar-ifc {
+      min-height: 44px;
+    }
+    .ex-salvas {
+      padding-top: 16px;
+    }
+    .ex-salvas .ex-principal {
+      background: var(--ex-ativo);
+      color: white;
+      min-height: 44px;
+      padding: 8px 14px;
+    }
+    .ex-salvas .ex-linha span {
+      text-align: left;
+    }
+    .ex-salvas .ex-registro {
+      display: flex;
+      align-items: center;
+      border-bottom: 1px solid var(--ex-sep);
+    }
+    .ex-salvas .ex-registro .ex-linha {
+      min-width: 0;
+      border-bottom: none;
+    }
+    .ex-salvas .ex-registro button:not(.ex-linha) {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    .ex-salvas form input {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid var(--ex-sep);
+      border-radius: 9px;
+      min-height: 44px;
+    }
+    .ex-salvas form button {
+      margin: 10px 6px 0 0;
+      min-height: 44px;
+    }
+    .ex-salvas form button.excluir {
+      color: var(--danger, #a52828);
+      border: 1px solid currentColor;
+    }
+    .ex-salvas .ex-registro svg {
+      height: 17px;
+      width: 17px;
+    }
+    .ex-rodape .ex-quantificar {
+      gap: 6px;
+    }
+    @media (max-width: 390px) {
+      .ex-rodape .ex-quantificar svg {
+        display: none;
+      }
+    }
+    @media (max-width: 360px) {
+      .ex-rodape button svg {
+        display: none;
+      }
+      .ex-rodape button {
+        font-size: 13px;
+      }
+    }
+    @media (max-width: 850px) {
+      .ex-ativos {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: thin;
+      }
+      .ex-ativos button {
+        flex: none;
+        max-width: 84%;
+      }
+      .ex-contagem {
+        min-height: 44px;
+        padding-block: 0;
+      }
+      .ex-acesso {
+        min-height: 44px;
+      }
+      .ex-topo button:first-child {
+        margin-left: 0;
+      }
+      .ex-topo:has(button:first-child) {
+        padding-left: 45px;
+      }
+      .ex-rodape {
+        gap: 6px;
+      }
+      .ex-rodape button {
+        padding-inline: 10px;
+      }
+
+      .ex-buscar {
+        padding: 9px 12px 2px;
+      }
+      .ex-rolagem {
+        padding-inline: 12px;
+      }
+      .ex-rodape {
+        padding: 8px 12px;
+      }
+      .ex-filtrar {
+        padding-inline: 10px;
+      }
+      :is(.ex-buscar, .ex-escolhas) .busca input {
+        font-size: 16px;
+      }
+      .ex-topo h2 {
+        font-size: 16px;
+      }
+    }
+  }
+}

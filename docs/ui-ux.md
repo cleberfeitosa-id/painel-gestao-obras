@@ -70,3 +70,7 @@ Referências de comportamento: `src/features/bim/{comandos-ifc,area-ifc,acoes-gr
 - Trocar paleta, tipografia ou marca globalmente.
 - Alterar regra de negócio, permissão, navegação funcional ou estrutura de dados como parte de uma limpeza visual.
 - Introduzir dependências de UI, calendário ou notificações sem necessidade demonstrada.
+
+## Exploração por propriedades disponíveis · IFC
+
+Manter uma busca, uma área de filtros e uma lista de resultados. Novas propriedades do arquivo entram na descoberta contextual, não como botões permanentes. Expor primeiro nome e cobertura; ao aprofundar, mostrar origem, unidade, valores e ausências. Explicitar e permitir remover cada restrição. Explorar, selecionar, isolar e medir têm efeitos diferentes. Tabela interna antes do download; manter o recorte ao voltar. Aplicar o [contrato, exemplos e critérios de aceite do IFC](ifc-filtros.md) também ao introduzir uma nova disciplina.
